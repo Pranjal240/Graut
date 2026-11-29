@@ -2,7 +2,7 @@
 
 Graut (the master skill, playbooks, panel, installer and meme lines) is by Pranjal ([Pranjal240](https://github.com/Pranjal240)). The specialist work is other people's open source projects, copied here from the commits pinned in [sources.json](skills/graut/sources.json). Their copyright stays theirs, and each folder carries the author's license (`UPSTREAM-LICENSE`, plus `UPSTREAM-NOTICE*` where one exists).
 
-| Project | Author | License | Folders in `skills/graut/packs/` |
+| Project | Author | License | Folders in `skills/` |
 |---|---|---|---|
 | [ponytail](https://github.com/DietrichGebert/ponytail) | DietrichGebert | MIT | `ponytail`, `ponytail-*`; the code map, panel numbers and metrics drawing are adapted from its plugin |
 | [Gravitas](https://github.com/udaysharmadev/Gravitas) | udaysharmadev | MIT | `gravitas`, `gravitas-*` |
@@ -32,10 +32,10 @@ Graut (the master skill, playbooks, panel, installer and meme lines) is by Pranj
 
 ## Changes made to the copies
 
-- Every `SKILL.md` is renamed `PACK.md`, so agents list Graut as one skill, and links to it are updated.
-- `ui-ux-pro-max/PACK.md`: script paths rewritten to `<skill-dir>` so they work from any install location, with a note saying so.
-- `gravitas/scripts/doctor.py`: looks for `PACK.md`.
+- Each skill keeps its `SKILL.md` in its own folder under `skills/`. Skill files inside the reference library are renamed `PACK.md`, so agents do not list them.
+- `ui-ux-pro-max/SKILL.md`: script paths rewritten to `<skill-dir>` so they work from any install location, with a note saying so.
 - Three links to files outside a skill (in `gravitas` and `huashu-nuwa`) point to the author's repository instead.
+- Skills that need tools have one added line under their header, saying how to check and install them (`skills/graut/needs.json`).
 - `brag/scripts/.python-version` is added to run its audio tool on Python 3.13, because one of its libraries does not support 3.15.
 - `huashu-nuwa`: only its skill file, `references/` and `scripts/` are copied; the example personas are not.
 - Library folders keep only Markdown and JSON files.

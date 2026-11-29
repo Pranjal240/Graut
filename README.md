@@ -23,23 +23,21 @@ npx graut-bhar-de
 
 ## Quick start
 
-**1. Install.** Type this in a terminal (PowerShell on Windows, Terminal on macOS and Linux), not in the chat. It needs [Node.js](https://nodejs.org) and git.
+**1. Install.** Type this in a terminal (PowerShell on Windows, Terminal on macOS and Linux), not in the chat. It needs [Node.js](https://nodejs.org) 18.3 or newer.
 
 ```bash
 npx graut-bhar-de
 ```
 
-**2. Close and reopen your agent, then type your problem.** One call is enough: Graut gathers the code context, picks the specialists and checks the result. In Claude Code:
+All **37 skills** are installed for every agent found: `graut`, which picks the right one for you, and 36 specialists. It also adds **CodeGraph**, which looks code up so your agent reads less (about 60 MB to download, no administrator rights; skip with `--no-codegraph`). Nothing else is installed, and nothing is asked.
 
-```text
-/graut:graut make my website look good
-```
+**2. Close and reopen your agent.** Then either let Graut choose, or name the skill:
 
-In Codex, Antigravity, Gemini CLI, Cursor and others:
-
-```text
-/graut make my website look good
-```
+| You want | Type |
+|---|---|
+| Graut picks the skills | `/graut make my website look good` |
+| One skill by name | `/graut impeccable audit my landing page` |
+| The same in Claude Code | `/graut:graut make my website look good`, or `/graut:impeccable` |
 
 **3. Panel in your way? Turn it off.** Claude Code shows a small Graut bar above the chat box.
 
@@ -57,7 +55,7 @@ npx graut-bhar-de@latest uninstall
 
 ## What Graut can do
 
-**Bring it any problem.** Say it in a few words, in English or Hinglish. Graut works out what it needs, loads the right expertise, builds it, **checks it before calling it solved**, remembers your project, and tells you plainly when something is still needed from you. It is one skill with 36 specialists inside, and for a job none of them covers, in any field, it searches the skills on your machine and thousands in its catalogs.
+**Bring it any problem.** Say it in a few words, in English or Hinglish. Graut works out what it needs, loads the right expertise, builds it, **checks it before calling it solved**, remembers your project, and tells you plainly when something is still needed from you. It is 37 skills, `graut` and 36 specialists, and for a job none of them covers, in any field, it searches the skills on your machine and thousands in its catalogs.
 
 **What happens on one call:**
 
@@ -79,7 +77,7 @@ npx graut-bhar-de@latest uninstall
 | Finding and safety-checking skills | `search-skill`, `skill-inspector` (with NVIDIA SkillSpector) | `/graut:skill-inspector check this skill` |
 | Anything else | `find` searches, `add` brings a skill in | `npx graut-bhar-de find "kubernetes deploy"` |
 
-Some jobs need extra tools or your own account: video skills need FFmpeg, image generation needs a `GEMINI_API_KEY`, and HeyGen voices need a HeyGen login. `npx graut-bhar-de doctor` shows what is missing.
+Some jobs need extra tools or your own account. Graut [installs the tools when you first need them](#tools-some-skills-need): video skills need FFmpeg, image generation needs a `GEMINI_API_KEY`, and HeyGen voices need a HeyGen login. `npx graut-bhar-de doctor` shows what is missing.
 
 The full guide follows: [install](#install), [upgrade](#upgrade-to-a-newer-version), [use](#use), [panel](#the-panel), [commands](#commands).
 
@@ -87,7 +85,12 @@ The full guide follows: [install](#install), [upgrade](#upgrade-to-a-newer-versi
 
 Every `/graut` request about code starts by asking [CodeGraph](https://github.com/colbymchenry/codegraph) (MIT, by colbymchenry) for context: one call returns the relevant source, how it connects and what depends on it, so the agent searches and reads less. It works in every agent that can run a command, with or without the Claude Code panel.
 
-- The installer adds CodeGraph (about 280 MB) with `npm install -g @colbymchenry/codegraph`. On Linux this may need `sudo`; the installer prints the exact command if it does.
+- **Installed by default** into Graut's own folder (`.graut/codegraph` in your home folder): about 60 MB to download, 280 MB on disk.
+- **Needs nothing else:** no Python, FFmpeg, compiler or administrator rights. It brings its own runtime, so it only needs the Node.js and npm you already used.
+- If you installed CodeGraph yourself, Graut uses yours and downloads nothing.
+- If the download fails (no internet, a company proxy, a full disk), every skill still installs and works. Try again with `npx graut-bhar-de codegraph`.
+- Installed through the skills installer, git copy or only the Claude Code plugin? Run `npx graut-bhar-de codegraph` once. Skip it entirely with `--no-codegraph`.
+- Builds for Windows, macOS and Linux on x64 and ARM64. Alpine and other musl Linux are not tested.
 - The first request in a project builds a local index in a `.codegraph` folder, kept out of git. Your code stays on your computer.
 - Graut runs CodeGraph with its usage reporting and update check switched off.
 - Without CodeGraph, or in a folder with no code, Graut searches and reads as usual.
@@ -106,24 +109,95 @@ The first used about 30% fewer tokens. The second counted more tokens but cost l
 
 ## Install
 
-Four steps. Type the commands in a terminal (**PowerShell** on Windows, **Terminal** on macOS and Linux), not in the chat box.
+Type the commands in a terminal (**PowerShell** on Windows, **Terminal** on macOS and Linux), not in the chat box. Pick **one** way.
 
-### Step 1: get the basic tools
+### The one command
 
-Skip anything you already have. Graut needs Node.js 18.3 or newer (22 or newer for video skills) and git; the rest is used by the design and video skills.
+```bash
+npx graut-bhar-de
+```
 
-<details open>
+Only [Node.js](https://nodejs.org) 18.3 or newer is needed. On Windows, if PowerShell says *running scripts is disabled*, use `npx.cmd graut-bhar-de`. For one agent only, add `--agents antigravity` (or `codex`, `claude`, `cursor`, ...).
+
+### The skills installer
+
+```bash
+npx skills add Pranjal240/Graut -g -s '*'
+```
+
+Choose your agents when it asks. It installs all 37 skills. It does not add the Claude Code panel.
+
+### git clone
+
+```bash
+git clone -c core.longpaths=true https://github.com/Pranjal240/Graut.git
+cd Graut
+node skills/graut/scripts/graut.js
+```
+
+### Copy from GitHub
+
+Copy **every folder inside `skills/`** into your agent's skills folder, so each ends up as `<skills folder>/<name>/SKILL.md`. Or tell your agent: *"Install every skill from https://github.com/Pranjal240/Graut into my skills folder."*
+
+| Agent | Skills folder (in your home folder) |
+|---|---|
+| Antigravity | `.gemini/config/skills` |
+| Codex | `.agents/skills` |
+| Claude Code | `.claude/skills` |
+| Gemini CLI | `.gemini/skills` |
+| Cursor | `.cursor/skills` |
+| OpenCode | `.config/opencode/skills` |
+| Copilot CLI | `.copilot/skills` |
+| Windsurf | `.codeium/windsurf/skills` |
+| Kiro | `.kiro/skills` |
+
+Folders you made yourself with the same name are never replaced by the installer; it tells you which ones it kept.
+
+### Only inside Claude Code (type these in Claude Code)
+
+```
+/plugin marketplace add Pranjal240/Graut
+/plugin install graut@graut
+```
+
+In the desktop app: click **+** beside the prompt box, **Plugins**, **Add marketplace** `Pranjal240/Graut`, then **Add plugin**.
+
+### Tools some skills need
+
+All 37 skills install without these. When you first use a video or design skill (`brag`, `hyperframes`, `design` and others) and something is missing:
+
+- **In auto mode** (your agent runs commands without asking), Graut installs it and tells you what it installed.
+- **Otherwise** it shows what is missing and asks you first.
+
+| System | Installed with |
+|---|---|
+| Windows | winget (this accepts the package's license terms for you) |
+| macOS | Homebrew (install [Homebrew](https://brew.sh) first) |
+| Linux | apt, dnf, pacman or zypper, as root or with password-free `sudo`; otherwise Graut prints the command for you to run |
+
+Graut never types a password. On some Linux and macOS systems Python refuses outside packages; Graut then prints the command instead. Node.js itself is not upgraded for you.
+
+Check or add them yourself at any time:
+
+```bash
+npx graut-bhar-de tools brag
+```
+
+```bash
+npx graut-bhar-de tools brag --install
+```
+
+`npx graut-bhar-de --full` installs everything at once. To install by hand:
+
+<details>
 <summary><b>Windows</b></summary>
 
 ```powershell
-winget install --id OpenJS.NodeJS.LTS -e
 winget install --id Git.Git -e
 winget install --id Python.Python.3.13 -e
 winget install --id Gyan.FFmpeg.Essentials -e
 winget install --id astral-sh.uv -e
 ```
-
-Close PowerShell and open a new one.
 </details>
 
 <details>
@@ -144,43 +218,20 @@ curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
 sudo apt-get install -y nodejs git python3 python3-pip python3-numpy python3-scipy python3-pil ffmpeg
 curl -LsSf https://astral.sh/uv/install.sh | sh
 python3 -m pip install --user --break-system-packages google-genai
-sudo npm install -g @colbymchenry/codegraph@1.6.4
 ```
-
-Open a new terminal. On other distributions, install the same tools with your package manager.
 </details>
 
-### Step 2: install Graut (same on every system)
+Video skills need Node.js 22 or newer.
 
-```bash
-npx graut-bhar-de
-```
+### Check it
 
-On Windows, if PowerShell says *running scripts is disabled*, use `npx.cmd graut-bhar-de`.
-
-### Step 3: restart and check
-
-Close and reopen Claude Code (or your agent), then:
+Close and reopen your agent, then:
 
 ```bash
 npx graut-bhar-de doctor
 ```
 
-If a line says `MISSING`, run the command Graut prints after `do this:` and install again.
-
-### Step 4: use it
-
-Open your project in your agent and type your problem. In Claude Code:
-
-```text
-/graut:graut tests fail, fix it
-```
-
-In other agents:
-
-```text
-/graut tests fail, fix it
-```
+It lists how many skills each agent has, and which optional tools are present.
 
 ## Upgrade to a newer version
 
@@ -209,7 +260,7 @@ npx graut-bhar-de@latest uninstall
 
 This removes the skill from every agent and the Claude Code plugin, however you added it. Then close and reopen your agent: a session that was already open shows Graut until then.
 
-Two things are separate programs and stay unless you remove them:
+Graut's own CodeGraph is removed with it. Programs you installed yourself stay; remove them if you want:
 
 ```bash
 npm uninstall -g @colbymchenry/codegraph
@@ -229,28 +280,11 @@ npx graut
 
 npm only downloads the package; `npx graut` sets it up. npm does not allow a package named exactly `graut`, so the install name is `graut-bhar-de`.
 
-**git clone**
-
-```bash
-git clone -c core.longpaths=true https://github.com/Pranjal240/Graut.git
-cd Graut
-node skills/graut/scripts/graut.js
-```
-
 **Straight from GitHub** (the newest code, before it reaches npm)
 
 ```bash
 npx --yes github:Pranjal240/Graut
 ```
-
-**Only inside Claude Code** (type these in Claude Code)
-
-```
-/plugin marketplace add Pranjal240/Graut
-/plugin install graut@graut
-```
-
-In the desktop app: click **+** beside the prompt box, **Plugins**, **Add marketplace** `Pranjal240/Graut`, then **Add plugin**. This gives you the panel and every skill. Say **set up graut** afterwards to install the tools the skills need.
 
 ## Use
 
@@ -265,7 +299,7 @@ In Claude Code, with the plugin:
 kya karu? my app is slow
 ```
 
-Every skill below has its own `/graut:<name>` command. In other agents, or when Graut is installed as a plain skill, write `/graut impeccable audit my landing page`.
+Every skill can be used by name: `/graut impeccable audit my landing page` in any agent, `/impeccable` where your agent runs skills by slash command, and `/graut:impeccable` with the Claude Code plugin.
 
 Graut stays quiet until it is needed. Questions, renames, small edits and ordinary fixes are done directly. The skill is used when you call it, and by itself for reviews and audits, website and UI work, videos, branding and high-risk changes. Only then does it speak:
 
@@ -323,27 +357,23 @@ The panel only watches: it adds nothing to what the model reads, except one note
 | `full` | Default: spend few tokens, reuse existing code, and call the skill by itself for reviews, audits, UI work, videos, branding and risky changes. In Claude Code the session also starts with a short map of your code |
 | `ultra` | Uses the skill for anything bigger than a quick edit: plan, specialists, verify, review |
 
-Other agents: `npx graut-bhar-de level ultra`.
+Other agents: `npx graut-bhar-de level ultra --activate`.
 
 ## What install sets up
 
 | Set up | For |
 |---|---|
-| The Claude Code plugin | the panel and `/graut:<name>` commands |
-| The `graut` skill in Codex, Antigravity, Gemini CLI, Cursor, OpenCode, Copilot CLI, Windsurf and Kiro | whichever you have |
-| git, uv, Python, FFmpeg (through winget or Homebrew) | design and video skills |
-| `python3` on Windows | skills that call it |
-| Python packages: numpy, scipy, pillow, google-genai | `design`, `day-in-my-life` |
-| CodeGraph, pinned version | code context for every `/graut` request |
-| Node packages | `day-in-my-life`, `session-story`, `p5-paint-animation` |
-| The design engine and the video tool | `impeccable`, HyperFrames skills |
-| A short note in `CLAUDE.md`, `AGENTS.md`, `GEMINI.md` (old file saved as `.graut.bak`) | a quiet note: keep context small, call Graut only when needed. In Claude Code the plugin does this at session start, so `CLAUDE.md` is left alone |
+| The Claude Code plugin | the panel, and every skill as `/graut:<name>` |
+| All 37 skills in Codex, Antigravity, Gemini CLI, Cursor, OpenCode, Copilot CLI, Windsurf and Kiro | whichever you have |
+| CodeGraph, pinned version, in Graut's own folder (skip with `--no-codegraph`) | code lookup |
+| With `--full`: git, uv, Python, FFmpeg, Python and Node packages, the design engine, the video tool, the security scanner | the skills that use them |
+| With `--activate`: a short note in `CLAUDE.md`, `AGENTS.md`, `GEMINI.md` (old file saved as `.graut.bak`) | an always-on reminder; off by default, and an older Graut note is removed |
 
 Two features need your own account: image generation in `design` needs a `GEMINI_API_KEY`, and HeyGen voices and avatars in `media-use` need a HeyGen login.
 
-## Fewer tokens in every agent
+## Tokens
 
-- **One skill to list.** Claude Code, Codex, Antigravity and the rest see `graut`, not 37 skills. Specialists are read only when a task needs them. In Claude Code the 36 direct commands add nothing to a session (measured).
+- **The cost of listing every skill.** Each skill's short description is loaded so your agent can choose it. In Claude Code that measured about 5,000 extra tokens on every step. A skill's full instructions are read only when it is used.
 - **Context first.** `/graut` asks CodeGraph for the relevant code before searching and reading, and a Claude Code session in an indexed project is told to do the same.
 - **Lean working rules.** Graut limits command output, reads only what the task needs and keeps replies short, without skipping checks.
 - **Nothing lost.** A loaded specialist is followed in full, exactly as its author wrote it, with Graut's planning, checking and memory around it.
@@ -354,11 +384,12 @@ Every change is checked on fresh Windows, macOS and Linux machines. The badge at
 
 | Checked on each system | What it covers |
 |---|---|
-| Install | one command, global install, git clone, the Claude Code plugin from GitHub, the `skills` CLI, upgrade, uninstall |
-| All 36 skills | instructions load and every script parses |
+| Install | one command, global install, git clone, the Claude Code plugin from GitHub, the `skills` CLI, 37 skills listed for each agent, upgrade, uninstall |
+| All 37 skills | each in its own folder, instructions load and every script parses |
 | Skill tools | design searches, tokens, brand, Tailwind setup, project detection, subtitles, video projects |
 | Skills' own test suites | `ui-ux-pro-max`, `design-system`, `brand`, `ui-styling`, `brag` |
 | Heavier tools | a design audit, music beat analysis, a security scan, two video renders, a code context lookup |
+| Tool install on demand | a missing FFmpeg is installed with Homebrew on macOS and apt on Linux |
 | The panel and installer | their own tests |
 
 Not covered by these checks: live conversations in each agent, and features that need your own accounts (image generation, HeyGen voices and avatars).
@@ -368,7 +399,8 @@ Not covered by these checks: live conversations in each agent, and features that
 | You see | Do this |
 |---|---|
 | Anything unclear | `npx graut-bhar-de doctor` names what is missing and the command that fixes it |
-| No panel, no `/graut:` commands | Close Claude Code fully and reopen it; check `claude plugin list` shows `graut@graut` |
+| Only `graut` shows, not the other skills | Run `npx graut-bhar-de@latest upgrade`, then reopen your agent |
+| No panel, no `/graut:` skills | Close Claude Code fully and reopen it; check `claude plugin list` shows `graut@graut` |
 | `Python was not found` | Run the install again, or use `python` instead of `python3` |
 | `ffmpeg` not found after installing it | Open a new terminal |
 | Video render fails on first use | Run `npx --yes hyperframes@latest doctor` |
@@ -393,6 +425,8 @@ Prefix each with `npx graut-bhar-de` (or `npx graut` after the global install).
 | `level [name]` | show or change the level |
 | `panel [on\|off]` | show or hide the Claude Code panel |
 | `context <words>` | relevant code and callers for a task; `context off` stops it |
+| `codegraph` | add or repair CodeGraph |
+| `tools <skill>` | what a skill needs on this computer; add `--install` to install it |
 | `find <words>` | search local skills and catalogs |
 | `add <id>` | scan one catalog skill and give it to Graut |
 | `uninstall` | remove what Graut installed |
@@ -400,9 +434,12 @@ Prefix each with `npx graut-bhar-de` (or `npx graut` after the global install).
 | Option | Does |
 |---|---|
 | `--agents claude,codex` | only these agents |
-| `--no-activate` | leave instruction files alone |
+| `--no-codegraph` | skip CodeGraph |
+| `--install` | with `tools`, install what is missing |
+| `--full` | also install every tool the skills can use |
+| `--activate` | add an always-on note to your instruction files |
 | `--no-plugin` | Claude Code: the skill only, without the plugin and panel |
-| `--no-system-deps` | do not install tools or packages |
+| `--no-system-deps` | never install or ask about anything but the skills |
 | `--allow-risky` | with `add`, add a catalog skill despite a failed or missing scan |
 
 ## Good to know

@@ -1,0 +1,23 @@
+{
+  "brag": { "tools": ["ffmpeg", "python", "uv"], "node22": true },
+  "brag-slim": { "tools": ["ffmpeg"], "node22": true },
+  "hyperframes": { "tools": ["ffmpeg"], "node22": true },
+  "hyperframes-cli": { "tools": ["ffmpeg"], "node22": true },
+  "hyperframes-registry": { "tools": ["ffmpeg"], "node22": true },
+  "media-use": { "tools": ["ffmpeg", "python"], "pip": ["numpy", "google-genai"], "node22": true },
+  "camera-3d-captions": { "tools": ["ffmpeg", "python"], "pip": ["numpy", "pillow", "fonttools"], "node22": true },
+  "day-in-my-life": { "tools": ["ffmpeg", "python"], "pip": ["numpy", "scipy"], "npm": true, "node22": true },
+  "session-story": { "tools": ["ffmpeg", "python"], "npm": true, "node22": true },
+  "p5-paint-animation": { "tools": ["ffmpeg"], "npm": true, "node22": true },
+  "prod-by-claude": { "tools": ["ffmpeg"], "npm": true, "node22": true },
+  "duo": { "tools": ["ffmpeg"], "node22": true },
+  "vox-explainer": { "tools": ["ffmpeg"], "node22": true },
+  "x-posting-license": { "tools": ["ffmpeg"], "node22": true },
+  "ui-ux-pro-max": { "tools": ["python"] },
+  "design": { "tools": ["python"], "pip": ["pillow", "google-genai"] },
+  "design-system": { "tools": ["python"] },
+  "ui-styling": { "tools": ["python"] },
+  "gravitas": { "tools": ["python"] },
+  "huashu-nuwa": { "tools": ["python"] },
+  "skill-inspector": { "tools": ["uv"], "scanner": true }
+}

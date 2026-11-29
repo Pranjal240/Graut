@@ -1,6 +1,6 @@
 {
   "name": "graut-bhar-de",
-  "version": "1.6.1",
+  "version": "1.7.0",
   "description": "Web, AI, machine learning or any software problem: sabme Graut bhar denge. One skill that plans, builds and verifies, by Pranjal",
   "bin": {
     "graut-bhar-de": "skills/graut/scripts/graut.js",
@@ -8,7 +8,6 @@
   },
   "files": [
     "skills",
-    "commands",
     "hooks",
     "types",
     "assets/icon.jpg",

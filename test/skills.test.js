@@ -8,9 +8,9 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
-const SOURCE = path.join(__dirname, '..', 'skills', 'graut', 'packs');
+const SOURCE = path.join(__dirname, '..', 'skills');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'graut-skills-'));
-const P = path.join(tmp, 'packs');
+const P = path.join(tmp, 'skills');
 const W = path.join(tmp, 'work');
 fs.cpSync(SOURCE, P, { recursive: true });
 fs.mkdirSync(W);
@@ -36,10 +36,10 @@ function files(dir, found = []) {
 }
 const scripts = files(P);
 
-test('all 36 skills have instructions with their own name and a description', () => {
-  assert.strictEqual(packs.length, 36);
+test('all 37 skills have instructions with their own name and a description', () => {
+  assert.strictEqual(packs.length, 37);
   for (const name of packs) {
-    const head = fs.readFileSync(path.join(P, name, 'PACK.md'), 'utf8').split(/^---\s*$/m)[1] || '';
+    const head = fs.readFileSync(path.join(P, name, 'SKILL.md'), 'utf8').split(/^---\s*$/m)[1] || '';
     assert.match(head, /^name:\s*\S+/m, name);
     assert.match(head, /^description:/m, name);
   }

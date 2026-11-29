@@ -27,10 +27,15 @@ const skill = (name, description) => `---\nname: ${name}\ndescription: ${descrip
 fs.cpSync(path.join(GRAUT, 'scripts'), path.join(bundle, 'scripts'), { recursive: true });
 write(path.join(bundle, 'SKILL.md'), skill('graut', 'master'));
 fs.copyFileSync(path.join(GRAUT, 'levels.json'), path.join(bundle, 'levels.json'));
-write(path.join(bundle, 'packs', 'alpha', 'PACK.md'), skill('alpha', 'makes walrus things'));
-write(path.join(bundle, 'packs', 'beta', 'PACK.md'), skill('beta', 'bundled'));
+write(path.join(bundle, 'needs.json'), JSON.stringify({ alpha: { tools: ['ffmpeg'] } }));
+// two specialists beside graut, each with the license file every bundled skill carries
+const sibling = (...p) => path.join(pkg, 'skills', ...p);
+for (const [name, description] of [['alpha', 'makes walrus things'], ['beta', 'bundled']]) {
+  write(sibling(name, 'SKILL.md'), skill(name, description));
+  write(sibling(name, 'UPSTREAM-LICENSE'), 'MIT');
+}
 // as it arrives from a package published on Windows: not marked runnable
-write(path.join(bundle, 'packs', 'alpha', 'scripts', 'run'), '#!/bin/sh\necho ran\n');
+write(sibling('alpha', 'scripts', 'run'), '#!/bin/sh\necho ran\n');
 const index = JSON.stringify([
   { id: 'extra', name: 'extra', path: 'skills/extra', description: 'pdf tables', risk: 'safe' },
   { id: 'evil', name: 'evil', path: 'skills/../../escape', description: 'x', risk: 'safe' },
@@ -77,7 +82,7 @@ const codex = path.join(home, '.agents', 'skills');
 const memory = path.join(home, '.claude', 'CLAUDE.md');
 const flags = ['--agents', 'claude,codex', '--no-system-deps', '--no-plugin'];
 
-// left by Graut 1.0, which installed each specialist separately
+// left by an earlier Graut install
 write(path.join(claude, 'alpha', 'SKILL.md'), skill('alpha', 'old copy'));
 write(path.join(claude, 'alpha', '.graut'), 'Pranjal240/Graut\n');
 // the user's own skills
@@ -92,38 +97,164 @@ test('hook tells Claude about Graut quietly until CLAUDE.md does', () => {
   assert.doesNotMatch(said, /Tention|every task/);
 });
 
-test('install leaves one graut skill, merges old copies and keeps user folders', () => {
+// the same specialist copied by another tool: no marker, but Graut's license file
+write(path.join(codex, 'alpha', 'SKILL.md'), skill('alpha', 'copied by the skills installer'));
+write(path.join(codex, 'alpha', 'UPSTREAM-LICENSE'), 'MIT');
+
+test('install puts every skill side by side, updates Graut copies and keeps user folders', () => {
   for (let run = 0; run < 2; run++) {
     const r = graut('install', ...flags);
     assert.strictEqual(r.status, 0, r.stdout + r.stderr);
     assert.match(r.stdout, /Tention mat le, teri problem me graut bhar denge/);
+    assert.match(r.stdout, /claude: 2 skills installed in [^\n]*\n[^\n]*claude: kept your own folders, not replaced: beta|claude: 2 skills installed in [\s\S]*claude: kept your own folders, not replaced: beta/);
+    assert.match(r.stdout, /codex: kept your own folders, not replaced: graut/);
   }
-  assert.ok(fs.existsSync(path.join(claude, 'graut', 'packs', 'alpha', 'PACK.md')));
+  for (const folder of [claude, codex]) {
+    assert.deepStrictEqual(fs.readdirSync(folder).sort(), ['alpha', 'beta', 'graut']);
+    assert.match(read(folder, 'alpha', 'SKILL.md'), /walrus/);
+  }
   if (process.platform !== 'win32') {
-    const script = path.join(claude, 'graut', 'packs', 'alpha', 'scripts', 'run');
-    assert.strictEqual(execFileSync(script, { encoding: 'utf8' }), 'ran\n');
+    assert.strictEqual(execFileSync(path.join(claude, 'alpha', 'scripts', 'run'), { encoding: 'utf8' }), 'ran\n');
   }
-  assert.deepStrictEqual(fs.readdirSync(claude).sort(), ['beta', 'graut']);
   assert.match(read(claude, 'beta', 'SKILL.md'), /zebra/);
   assert.match(read(codex, 'graut', 'SKILL.md'), /user graut/);
+  // instruction files are the user's own
+  assert.strictEqual(read(memory), 'my own rules\n');
+  assert.ok(!fs.existsSync(`${memory}.graut.bak`));
+});
+
+test('a note goes into instruction files only on request, and comes out again', () => {
+  assert.strictEqual(graut('install', ...flags, '--activate').status, 0);
   assert.strictEqual(read(memory).match(/graut:start/g).length, 1);
   assert.strictEqual(read(`${memory}.graut.bak`), 'my own rules\n');
   assert.doesNotMatch(graut('hook').stdout, /Graut level/);
+  assert.strictEqual(graut('install', ...flags).status, 0);
+  assert.strictEqual(read(memory), 'my own rules\n');
 });
 
-test('level changes the note in instruction files, and off removes it', () => {
-  const set = (name) => graut('level', name, '--agents', 'claude');
+test('level edits an instruction file only when it holds the note or the user asks', () => {
+  const set = (...args) => graut('level', ...args, '--agents', 'claude');
   assert.match(graut('level').stdout, /Graut level: full/);
   assert.strictEqual(set('ultra').status, 0);
-  assert.match(read(memory), /Graut level: ultra/);
-  assert.doesNotMatch(graut('hook').stdout, /Graut level/);
-  set('off');
   assert.strictEqual(read(memory), 'my own rules\n');
-  assert.doesNotMatch(graut('hook').stdout, /Graut level/);
+  set('ultra', '--activate');
+  assert.match(read(memory), /Graut level: ultra/);
   set('lite');
   assert.match(read(memory), /Graut level: lite/);
-  assert.match(set('turbo').stderr, /unknown level/);
+  set('off');
+  assert.strictEqual(read(memory), 'my own rules\n');
   set('full');
+  assert.strictEqual(read(memory), 'my own rules\n');
+  assert.match(set('turbo').stderr, /unknown level/);
+});
+
+// A stand-in for npm that puts a stand-in CodeGraph where it is told to, or fails.
+test('CodeGraph comes by default into Graut\'s own folder, and a failure stops nothing', () => {
+  const bin = path.join(tmp, 'asknpm');
+  const log = path.join(tmp, 'ask.log');
+  const shim = path.join(bin, 'shim.js'); // what the stand-in npm installs as CodeGraph
+  write(
+    shim,
+    "const fs = require('fs'); const [what] = process.argv.slice(2);\n" +
+      "if (what === 'init') { fs.mkdirSync('.codegraph', { recursive: true }); fs.writeFileSync('.codegraph/codegraph.db', ''); }\n" +
+      "if (what === 'explore') console.log('Exploration: own copy');\n"
+  );
+  write(
+    path.join(bin, 'npm.js'),
+    "const fs = require('fs'), path = require('path'); const a = process.argv.slice(2);\n" +
+      'fs.appendFileSync(' + JSON.stringify(log) + ", a.join(' ') + String.fromCharCode(10));\n" +
+      'if (process.env.FAIL_NPM) process.exit(1);\n' +
+      "const dir = path.join(a[a.indexOf('--prefix') + 1], 'node_modules', '@colbymchenry', 'codegraph');\n" +
+      'fs.mkdirSync(dir, { recursive: true });\n' +
+      "fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ version: a[a.length - 1].split('@').pop() }));\n" +
+      'fs.copyFileSync(' + JSON.stringify(shim) + ", path.join(dir, 'npm-shim.js'));\n"
+  );
+  write(path.join(bin, 'npm.cmd'), '@"' + process.execPath + '" "%~dp0npm.js" %*\r\n');
+  write(path.join(bin, 'npm'), '#!/bin/sh\nexec "' + process.execPath + '" "$(dirname "$0")/npm.js" "$@"\n');
+  fs.chmodSync(path.join(bin, 'npm'), 0o755);
+  const key = Object.keys(sandbox).find((k) => k.toUpperCase() === 'PATH');
+  // a CodeGraph already on this machine must not hide what is being tested
+  const clean = sandbox[key].split(path.delimiter).filter((d) => !['codegraph', 'codegraph.cmd'].some((f) => fs.existsSync(path.join(d, f))));
+  const elsewhere = path.join(tmp, 'home with space');
+  const run = (args, extra = {}, cwd = tmp) =>
+    spawnSync(process.execPath, [path.join(bundle, 'scripts', 'graut.js'), ...args], {
+      cwd,
+      encoding: 'utf8',
+      env: { ...sandbox, ...extra, GRAUT_HOME: elsewhere, [key]: [bin, ...clean].join(path.delimiter) },
+    });
+  const asked = () => (fs.existsSync(log) ? read(log).trim().split('\n') : []);
+  const install = ['install', '--agents', 'codex'];
+
+  assert.strictEqual(run([...install, '--no-codegraph']).status, 0);
+  assert.deepStrictEqual(asked(), []);
+
+  const broken = run(install, { FAIL_NPM: '1' });
+  assert.strictEqual(broken.status, 0, broken.stdout + broken.stderr);
+  assert.match(broken.stdout, /could not be added just now\. Every skill still works[\s\S]*le bhai isme graut bhardiya/);
+  assert.ok(!fs.existsSync(path.join(elsewhere, '.graut', 'codegraph')), 'half a download is removed');
+
+  fs.rmSync(log);
+  const good = run(install);
+  assert.strictEqual(good.status, 0, good.stdout + good.stderr);
+  assert.match(good.stdout, /Code context is on/);
+  assert.strictEqual(asked().length, 1);
+  assert.match(asked()[0], /^install --prefix .*home with space.*codegraph .*--ignore-scripts .*@colbymchenry\/codegraph@/);
+  assert.doesNotMatch(asked()[0], / -g /);
+  assert.strictEqual(run(install).status, 0);
+  assert.strictEqual(asked().length, 1, 'a working copy is not downloaded again');
+
+  const project = path.join(tmp, 'own-project');
+  write(path.join(project, 'a.js'), 'export function a() {}');
+  assert.match(run(['context', 'a'], {}, project).stdout, /Exploration: own copy/);
+  assert.strictEqual(run(['uninstall']).status, 0);
+  assert.ok(!fs.existsSync(path.join(elsewhere, '.graut')));
+});
+
+// Stand-ins for every package manager, which only note that they were asked.
+test('a skill\'s tools are checked, and installed only on request, with this system\'s package manager', () => {
+  const bin = path.join(tmp, 'managers');
+  const log = path.join(tmp, 'managers.log');
+  const note = "require('fs').appendFileSync(" + JSON.stringify(log) + ", process.argv.slice(2).join(' ') + String.fromCharCode(10));";
+  write(path.join(bin, 'note.js'), note);
+  for (const name of ['winget', 'brew', 'apt-get']) {
+    write(path.join(bin, name + '.cmd'), '@"' + process.execPath + '" "%~dp0note.js" ' + name + ' %*\r\n');
+    write(path.join(bin, name), '#!/bin/sh\nexec "' + process.execPath + '" "' + path.join(bin, 'note.js') + '" ' + name + ' "$@"\n');
+    fs.chmodSync(path.join(bin, name), 0o755);
+  }
+  // sudo without a password: drop its option and run the command
+  write(path.join(bin, 'sudo'), '#!/bin/sh\n[ "$1" = "-n" ] && shift\nexec "$@"\n');
+  fs.chmodSync(path.join(bin, 'sudo'), 0o755);
+  const key = Object.keys(sandbox).find((k) => k.toUpperCase() === 'PATH');
+  const clean = sandbox[key].split(path.delimiter).filter((d) => !['ffmpeg', 'ffmpeg.exe'].some((f) => fs.existsSync(path.join(d, f))));
+  const run = (...args) =>
+    spawnSync(process.execPath, [path.join(bundle, 'scripts', 'graut.js'), 'tools', ...args], {
+      cwd: tmp,
+      encoding: 'utf8',
+      env: { ...sandbox, [key]: [bin, ...clean].join(path.delimiter) },
+    });
+  const asked = () => (fs.existsSync(log) ? read(log) : '');
+  const hasFfmpeg = clean.some((d) => ['ffmpeg', 'ffmpeg.exe'].some((f) => fs.existsSync(path.join(d, f))));
+  assert.ok(!hasFfmpeg);
+
+  const look = run('alpha');
+  assert.strictEqual(look.status, 0, look.stdout + look.stderr);
+  assert.match(look.stdout, /alpha:\s+missing ffmpeg: .*(winget|brew|apt)[\s\S]*To install what is missing: node ".*graut\.js" tools alpha --install/);
+  assert.strictEqual(asked(), '', 'looking installs nothing');
+
+  const added = run('alpha', '--install');
+  assert.match(added.stdout, /Installing ffmpeg/);
+  const expected = {
+    win32: /^winget install --id Gyan\.FFmpeg\.Essentials -e --silent/m,
+    darwin: /^brew install ffmpeg$/m,
+    linux: /^apt-get install -y ffmpeg$/m,
+  }[process.platform];
+  assert.match(asked(), expected);
+  // the stand-in installed nothing, so the check says so
+  assert.strictEqual(added.status, 1, added.stdout);
+
+  assert.match(run('beta').stdout, /beta needs nothing extra/);
+  assert.match(run('clippy').stderr, /no skill called "clippy"/);
+  assert.match(run().stderr, /say which skill/);
 });
 
 test('with the plugin on, the note leaves CLAUDE.md and the hook maps the project once', () => {
@@ -187,7 +318,7 @@ test('context indexes a project once, then reuses it, with reporting off and onl
     }).stdout;
   const calls = () => read(log).trim().split('\n').map((line) => JSON.parse(line));
 
-  assert.match(ask(project, false, 'pay'), /No code context: CodeGraph is not installed.*npm install -g @colbymchenry\/codegraph@/);
+  assert.match(ask(project, false, 'pay'), /No code context: CodeGraph is not installed.*npx graut-bhar-de codegraph/);
   assert.match(ask(project, true, 'pay; echo hacked > x.txt & --force'), /Indexing this project once[\s\S]*Exploration: found it/);
   assert.match(ask(path.join(project, 'src'), true, 'pay'), /^Exploration: found it/);
   const made = calls().filter((c) => c.args[0] !== '--version');
@@ -269,11 +400,12 @@ test('doctor does not fail over an agent Graut was never installed for', () => {
     spawnSync(process.execPath, [path.join(bundle, 'scripts', 'graut.js'), ...args], { cwd: tmp, encoding: 'utf8', env: { ...sandbox, GRAUT_HOME: elsewhere } });
   assert.strictEqual(run('install', '--agents', 'codex', '--no-system-deps').status, 0);
   const out = run('doctor').stdout;
-  assert.match(out, /codex: 2\/2 skills inside graut/);
+  assert.match(out, /codex: 3\/3 skills/);
   assert.match(out, /not installed for cursor \(add with: npx graut-bhar-de --agents cursor\)/);
   assert.doesNotMatch(out, /cursor: 0/);
+  assert.strictEqual(run('doctor').status, 0, 'missing optional tools never fail the check');
   // asked for by name, a missing install is still reported
-  assert.match(run('doctor', '--agents', 'cursor').stdout, /cursor: 0\/2 skills inside graut/);
+  assert.match(run('doctor', '--agents', 'cursor').stdout, /cursor: 0\/3 skills/);
 });
 
 test('words after context are the question, even ones that look like options', () => {
@@ -284,8 +416,8 @@ test('words after context are the question, even ones that look like options', (
   assert.match(r.stdout, /No code context/);
 });
 
-test('find searches packs, other local skills and the catalog', () => {
-  assert.match(graut('find', 'walrus').stdout, /Already on this machine[\s\S]*alpha[\s\S]*PACK\.md/);
+test('find searches Graut skills, other local skills and the catalog', () => {
+  assert.match(graut('find', 'walrus').stdout, /Already on this machine[\s\S]*alpha[\s\S]*SKILL\.md/);
   assert.match(graut('find', 'zebra').stdout, /beta/);
   assert.match(graut('find', 'pdf').stdout, /In the catalog[\s\S]*extra/);
 });
@@ -317,7 +449,7 @@ test('unknown agent is rejected', () => {
 test('uninstall removes only what Graut added', () => {
   assert.strictEqual(graut('uninstall').status, 0);
   assert.deepStrictEqual(fs.readdirSync(claude), ['beta']);
-  assert.ok(fs.existsSync(path.join(codex, 'graut', 'SKILL.md')));
+  assert.deepStrictEqual(fs.readdirSync(codex), ['graut']);
   assert.strictEqual(read(memory), 'my own rules\n');
 });
 
@@ -335,7 +467,7 @@ if (process.argv.slice(2).join(' ') === 'plugin list') console.log('graut@graut\
   write(path.join(bin, 'claude'), '#!/bin/sh\nexec node "$(dirname "$0")/claude.js" "$@"\n');
   fs.chmodSync(path.join(bin, 'claude'), 0o755);
   write(path.join(pkg, '.claude-plugin', 'plugin.json'), '{}');
-  write(path.join(pkg, 'commands', 'alpha.md'), 'x');
+  write(path.join(home2, '.claude', 'skills', 'alpha', '.graut'), 'Pranjal240/Graut\n');
   write(path.join(home2, '.claude', 'skills', 'graut', '.graut'), 'Pranjal240/Graut\n');
   // the tip about ponytail is for a plugin that is switched on, not merely listed
   write(path.join(home2, '.claude', 'settings.json'), JSON.stringify({ enabledPlugins: { 'ponytail@ponytail': true } }));
@@ -348,13 +480,14 @@ if (process.argv.slice(2).join(' ') === 'plugin list') console.log('graut@graut\
 
   const r = withClaude('install', '--agents', 'claude', '--no-system-deps');
   assert.strictEqual(r.status, 0, r.stdout + r.stderr);
-  assert.match(r.stdout, /Graut plugin installed with the panel/);
+  assert.match(r.stdout, /Graut plugin installed with the panel and 3 skills/);
   assert.match(r.stdout, /claude plugin disable ponytail@ponytail/);
   const copy = path.join(home2, '.graut', 'plugin');
-  for (const file of ['.claude-plugin/plugin.json', 'commands/alpha.md', 'skills/graut/packs/alpha/PACK.md']) {
+  for (const file of ['.claude-plugin/plugin.json', 'skills/graut/SKILL.md', 'skills/alpha/SKILL.md', 'skills/beta/SKILL.md']) {
     assert.ok(fs.existsSync(path.join(copy, file)), file);
   }
-  assert.ok(!fs.existsSync(path.join(home2, '.claude', 'skills', 'graut')));
+  // separate copies would list the plugin's skills twice
+  for (const name of ['graut', 'alpha']) assert.ok(!fs.existsSync(path.join(home2, '.claude', 'skills', name)), name);
   const asked = () => read(log).trim().split('\n').map((line) => JSON.parse(line).join(' '));
   assert.ok(asked().includes(`plugin marketplace add ${copy}`), asked().join(' | '));
   assert.ok(asked().includes('plugin install graut@graut'));
@@ -370,54 +503,50 @@ const walk = (dir) =>
     return e.isDirectory() ? walk(full) : [full];
   });
 
-test('agents see exactly one skill, and every pack inside it is complete', () => {
+const SKILLS = path.join(ROOT, 'skills');
+const bundledNames = () => json(path.join(GRAUT, 'sources.json')).sources.flatMap((s) => Object.keys(s.skills || {}));
+
+test('every skill is its own folder one level down, where every agent looks', () => {
   const { sources } = json(path.join(GRAUT, 'sources.json'));
-  const names = sources.flatMap((s) => Object.keys(s.skills || {}));
+  const names = bundledNames();
   assert.strictEqual(names.length, 36);
-  assert.deepStrictEqual(fs.readdirSync(path.join(ROOT, 'skills')), ['graut']);
-  const skillFiles = walk(GRAUT).filter((f) => path.basename(f) === 'SKILL.md');
-  assert.deepStrictEqual(skillFiles, [path.join(GRAUT, 'SKILL.md')]);
+  assert.deepStrictEqual(fs.readdirSync(SKILLS).sort(), ['graut', ...names].sort());
+  // nothing deeper may look like a skill: agents that search deeper would list it
+  const found = walk(SKILLS).filter((f) => path.basename(f) === 'SKILL.md').sort();
+  assert.deepStrictEqual(found, ['graut', ...names].map((n) => path.join(SKILLS, n, 'SKILL.md')).sort());
 
   const router = read(GRAUT, 'SKILL.md');
-  assert.deepStrictEqual(fs.readdirSync(path.join(GRAUT, 'packs')).sort(), [...names].sort());
   for (const name of names) {
-    const pack = read(GRAUT, 'packs', name, 'PACK.md');
-    assert.match(pack, new RegExp(`^---[\\s\\S]*?\\nname: *["']?${name}\\b`), name);
-    assert.ok(fs.existsSync(path.join(GRAUT, 'packs', name, 'UPSTREAM-LICENSE')), `${name} license`);
+    const text = read(SKILLS, name, 'SKILL.md');
+    assert.match(text, new RegExp(`^---[\\s\\S]*?\\nname: *["']?${name}\\b`), name);
+    assert.ok(fs.existsSync(path.join(SKILLS, name, 'UPSTREAM-LICENSE')), `${name} license`);
     assert.ok(router.includes(`\`${name}\``), `router does not mention ${name}`);
-    assert.ok(!pack.includes('CLAUDE_PLUGIN_ROOT}/.claude'), `${name} path`);
+    assert.ok(!text.includes('CLAUDE_PLUGIN_ROOT}/.claude'), `${name} path`);
+    assert.strictEqual(text.includes(`graut/scripts/graut.js" tools ${name}\``), Boolean(json(path.join(GRAUT, 'needs.json'))[name]), `${name} tool note`);
   }
   const playbooks = fs.readdirSync(path.join(GRAUT, 'playbooks')).sort();
   assert.deepStrictEqual(playbooks, ['ai.md', 'debug.md', 'ml.md', 'web.md']);
   for (const file of playbooks) assert.ok(router.includes(`\`${file}\``), `router does not mention ${file}`);
   assert.deepStrictEqual(Object.keys(json(path.join(GRAUT, 'levels.json'))), ['lite', 'full', 'ultra']);
+  assert.deepStrictEqual(Object.keys(json(path.join(GRAUT, 'needs.json'))).filter((n) => !names.includes(n)), []);
   for (const source of sources.filter((s) => s.library)) {
     for (const item of source.library) {
       assert.ok(fs.existsSync(path.join(GRAUT, 'library', source.id, item)), `${source.id}/${item}`);
     }
   }
+  assert.ok(json(path.join(ROOT, 'package.json')).files.includes('skills'));
+  assert.ok(!fs.existsSync(path.join(ROOT, 'commands')), 'the plugin lists the skills themselves');
 });
 
-test('every pack has a direct command that costs no context until called', () => {
-  const names = fs.readdirSync(path.join(GRAUT, 'packs'));
-  assert.deepStrictEqual(fs.readdirSync(path.join(ROOT, 'commands')).sort(), names.map((n) => `${n}.md`).sort());
-  for (const name of names) {
-    const command = read(ROOT, 'commands', `${name}.md`);
-    assert.match(command, /^---\ndescription: ".+"\n[\s\S]*?\ndisable-model-invocation: true\n---/, name);
-    assert.ok(command.includes(`\${CLAUDE_PLUGIN_ROOT}/skills/graut/packs/${name}/PACK.md`), name);
-  }
-  assert.ok(json(path.join(ROOT, 'package.json')).files.includes('commands'));
-});
-
-test('links inside the packs lead to files that exist', () => {
+test('links inside the skills lead to files that exist', () => {
   const broken = [];
-  for (const file of walk(path.join(GRAUT, 'packs')).filter((f) => f.endsWith('.md'))) {
+  for (const file of bundledNames().flatMap((n) => walk(path.join(SKILLS, n))).filter((f) => f.endsWith('.md'))) {
     const prose = fs.readFileSync(file, 'utf8').replace(/^(```|~~~)[\s\S]*?^\1/gm, '').replace(/`[^`\n]*`/g, '');
     for (const [, link] of prose.matchAll(/\]\(([^)\s]+)\)/g)) {
       const target = link.split(/[#?]/)[0];
       // skip web links, template placeholders and words that are not file names
       if (!target || /^([a-z]+:|\/)|[<>{}$*]/.test(target) || !/\.[A-Za-z0-9]{1,5}$|\//.test(target)) continue;
-      if (!fs.existsSync(path.join(path.dirname(file), target))) broken.push(`${path.relative(GRAUT, file)} -> ${link}`);
+      if (!fs.existsSync(path.join(path.dirname(file), target))) broken.push(`${path.relative(SKILLS, file)} -> ${link}`);
     }
   }
   assert.deepStrictEqual(broken, []);

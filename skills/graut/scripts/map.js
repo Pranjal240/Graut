@@ -1,7 +1,7 @@
 'use strict';
 // The code map: what already exists in the project, so the agent reuses it without searching.
 // Adapted from ponytail 5.3.3 (hooks/ponytail-map.js), MIT License, Copyright (c) 2026 DietrichGebert.
-// The license text is in ../packs/ponytail/UPSTREAM-LICENSE.
+// The license text is in ../../ponytail/UPSTREAM-LICENSE.
 //
 // Regex, not a parser: nested or dynamic definitions are missed. Tests, generated and vendored
 // files are skipped; shared code is listed first when the character budget is tight.

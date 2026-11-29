@@ -176,7 +176,7 @@ export const register: Register = on => {
   }).catch(($, e, next) => next(e))
 
   on('tool.call', async ($, e, next) => {
-    const call = e as { tool: string; command?: string; file_path?: string; old_string?: string; new_string?: string; content?: string }
+    const call = e as { tool: string; command?: string; file_path?: string; old_string?: string; new_string?: string; content?: string; skill?: string }
     const isEdit = call.tool === 'Edit' || call.tool === 'Write'
     const file = call.file_path ?? ''
     // A file outside the project (a scratch script) is neither reused nor covered by its tests.
@@ -188,7 +188,11 @@ export const register: Register = on => {
     const ran = await next(e)
     if (ran.deny !== undefined) return ran
 
-    const pack = call.tool === 'Read' ? /[\\/]packs[\\/]([a-z0-9-]+)[\\/]/.exec(file)?.[1] : undefined
+    // One of Graut's skills, read as a file or called by name.
+    const opened = call.tool === 'Read' ? /graut[^]*[\\/]skills[\\/]([a-z0-9-]+)[\\/]SKILL\.md$/i.exec(file)?.[1] : undefined
+    const named = call.tool === 'Skill' ? /^graut:([a-z0-9-]+)$/.exec(call.skill ?? '')?.[1] : undefined
+    const used = opened ?? named
+    const pack = used === 'graut' ? undefined : used
     if (pack) {
       await update($, stats, s => ({ ...EMPTY, ...s, packs: union(s.packs ?? [], [pack]) }))
     }

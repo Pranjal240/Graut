@@ -25,8 +25,6 @@ const TOOLS = {
   python: ['python', '--version', 'Python.Python.3.13', 'python', 'sudo apt install python3', 'design skills, gravitas, huashu-nuwa'],
   ffmpeg: ['ffmpeg', '-version', 'Gyan.FFmpeg.Essentials', 'ffmpeg', 'sudo apt install ffmpeg', 'brag, hyperframes and every video skill'],
 };
-// a global npm install needs administrator rights on most Linux setups
-const CODEGRAPH_FIX = `${process.platform === 'linux' ? 'sudo ' : ''}${codegraph.INSTALL}`;
 // import name -> pip name
 const MODULES = { numpy: 'numpy', scipy: 'scipy', PIL: 'pillow', 'google.genai': 'google-genai' };
 
@@ -86,26 +84,39 @@ function installModules(py, names) {
   return pip(['--user'], 'ignore') || pip([], 'inherit');
 }
 
-// Skill folders that carry their own Node packages and do not have them yet.
-function nodeFolders(packs) {
-  if (!fs.existsSync(packs)) return [];
-  return fs
-    .readdirSync(packs)
-    .map((name) => path.join(packs, name, 'scripts'))
+// Of Graut's own skill folders, those that carry Node packages and do not have them yet.
+const nodeFolders = (skillDirs) =>
+  skillDirs
+    .map((dir) => path.join(dir, 'scripts'))
     .filter((dir) => fs.existsSync(path.join(dir, 'package.json')) && !fs.existsSync(path.join(dir, 'node_modules')));
-}
 
 // The design engine is one program, downloaded once into ~/.impeccable and checked against a pinned hash.
-function engine(packs, args, opts) {
-  const launcher = path.join(packs, 'impeccable', 'scripts', WINDOWS ? 'impeccable.cmd' : 'impeccable');
+function engine(skillDir, args, opts) {
+  const launcher = path.join(skillDir, 'scripts', WINDOWS ? 'impeccable.cmd' : 'impeccable');
   if (!fs.existsSync(launcher)) return null;
   return WINDOWS
     ? run('cmd.exe', ['/d', '/s', '/c', `""${launcher}" ${args}"`], { windowsVerbatimArguments: true, ...opts })
     : run('sh', [launcher, ...args.split(' ')], opts);
 }
 
-// Installs what is missing for the skills in these folders. Returns what the user still has to do.
-function prepare(packsFolders, remember) {
+// Adds CodeGraph to Graut's own folder. Keeps a copy the user installed, and updates Graut's older one.
+// Returns whether code lookup works now; the skills work either way.
+function installCodeGraph() {
+  const own = codegraph.localVersion();
+  if (own === codegraph.VERSION || (!own && codegraph.installedByUser())) return codegraph.installed();
+  const dir = codegraph.localDir();
+  console.log(`\nAdding CodeGraph for code lookup (about 60 MB to download, 280 MB on disk, in ${dir}) ...`);
+  fs.mkdirSync(dir, { recursive: true });
+  const args = ['install', '--prefix', dir, '--no-audit', '--no-fund', '--loglevel=error', '--ignore-scripts', '--include=optional', codegraph.PACKAGE];
+  const done = npm('npm', args, { cwd: os.tmpdir(), stdio: 'inherit', timeout: 900000 }).status === 0;
+  const ok = done && codegraph.installed();
+  // half a download would be taken for a working copy
+  if (!ok) fs.rmSync(dir, { recursive: true, force: true, maxRetries: 8, retryDelay: 250 });
+  return ok;
+}
+
+// Installs what is missing for these skill folders (--full). Returns what the user still has to do.
+function prepare(skillDirs, remember) {
   const todo = [];
   const step = (label, ok, fix) => {
     console.log(`  ${ok ? 'ok     ' : 'MISSING'} ${label}`);
@@ -124,7 +135,7 @@ function prepare(packsFolders, remember) {
     step('Python packages', !missing.length, missing.length && pipCommand(py, missing));
   }
 
-  for (const folder of packsFolders.flatMap(nodeFolders)) {
+  for (const folder of nodeFolders(skillDirs)) {
     console.log(`  installing packages for ${path.basename(path.dirname(folder))} ...`);
     // `ci` installs exactly the lock file, where the skill ships one
     const verb = fs.existsSync(path.join(folder, 'package-lock.json')) ? 'ci' : 'install';
@@ -132,18 +143,11 @@ function prepare(packsFolders, remember) {
     step(`packages for ${path.basename(path.dirname(folder))}`, ok, `run npm ${verb} in ${folder}`);
   }
 
-  const packs = packsFolders.find((p) => fs.existsSync(path.join(p, 'impeccable')));
-  if (packs) {
+  const impeccable = skillDirs.find((dir) => path.basename(dir) === 'impeccable');
+  if (impeccable) {
     console.log('  fetching the design engine ...');
-    step('design engine (impeccable)', engine(packs, '--version', { timeout: 300000 })?.status === 0, 'check your connection, then run install again');
+    step('design engine (impeccable)', engine(impeccable, '--version', { timeout: 300000 })?.status === 0, 'check your connection, then run install again');
   }
-
-  if (!codegraph.installed()) {
-    console.log('  installing CodeGraph for code context (about 280 MB) ...');
-    const args = ['install', '-g', '--no-audit', '--no-fund', '--loglevel=error', codegraph.PACKAGE];
-    npm('npm', args, { cwd: os.tmpdir(), stdio: 'inherit', timeout: 600000 });
-  }
-  step('CodeGraph (code context)', codegraph.installed(), CODEGRAPH_FIX);
 
   console.log('  fetching the video tool ...');
   const video = npm('npx', ['--yes', 'hyperframes@latest', '--version'], { timeout: 300000 }).status === 0;
@@ -151,26 +155,95 @@ function prepare(packsFolders, remember) {
   return todo;
 }
 
-// What `doctor` reports: each requirement, and which skills depend on it.
-function report(packsFolders) {
-  const todo = [];
+// Python packages by the name pip knows and the name a script imports.
+const IMPORTS = { numpy: 'numpy', scipy: 'scipy', pillow: 'PIL', 'google-genai': 'google.genai', fonttools: 'fontTools' };
+const unimportable = (py, packages) =>
+  packages.filter((name) => run(py, ['-c', `import ${IMPORTS[name]}`]).status !== 0);
+
+// Linux package names, and the package managers tried in turn with their install words.
+const LINUX_NAMES = { git: 'git', python: 'python3', ffmpeg: 'ffmpeg' };
+const LINUX_MANAGERS = [['apt-get', ['install', '-y']], ['dnf', ['install', '-y']], ['pacman', ['-S', '--noconfirm']], ['zypper', ['--non-interactive', 'install']]];
+
+// Installs one tool with this system's package manager, without questions: the caller already has
+// the user's yes. Never asks for a password. Returns false where it cannot.
+function installTool(name) {
+  const shown = { stdio: 'inherit', timeout: 900000 };
+  const [, , wingetId, brewName] = TOOLS[name];
+  if (WINDOWS) {
+    const args = ['install', '--id', wingetId, '-e', '--silent', '--accept-source-agreements', '--accept-package-agreements'];
+    return shell('winget', args, shown).status === 0;
+  }
+  if (process.platform === 'darwin') return works('brew', ['--version']) && run('brew', ['install', brewName], shown).status === 0;
+  if (name === 'uv') {
+    const py = python();
+    return Boolean(py) && run(py, ['-m', 'pip', 'install', '--user', '--quiet', 'uv'], shown).status === 0;
+  }
+  const found = LINUX_MANAGERS.find(([manager]) => works(manager, ['--version']));
+  if (!found) return false;
+  const [manager, words] = found;
+  const root = process.getuid?.() === 0;
+  if (!root && !works('sudo', ['-n', 'true'])) return false; // a password would be needed
+  const as = (args) => (root ? run(manager, args, shown) : run('sudo', ['-n', manager, ...args], shown));
+  if (manager === 'apt-get') as(['update', '-qq']); // a new machine has no package lists yet
+  return as([...words, LINUX_NAMES[name]]).status === 0;
+}
+
+// What one skill needs on this machine. Each item says whether it is there, the command that adds
+// it, and, where Graut can do that itself, how.
+function needsOf(need, skillDir) {
+  const items = [];
+  if (need.node22) {
+    const ok = Number(process.versions.node.split('.')[0]) >= 22;
+    items.push({ label: 'Node.js 22 or newer', ok, fix: 'upgrade Node.js from https://nodejs.org' });
+  }
+  for (const name of need.tools || []) items.push({ label: name, ok: hasTool(name), fix: fixFor(name), add: () => installTool(name) });
+  const py = python();
+  if (need.pip) {
+    const missing = py ? unimportable(py, need.pip) : need.pip;
+    items.push({
+      label: `Python packages ${need.pip.join(', ')}`,
+      ok: !missing.length,
+      fix: py ? pipCommand(py, missing) : `after Python: pip install ${need.pip.join(' ')}`,
+      add: () => {
+        const now = python();
+        if (now) installModules(now, unimportable(now, need.pip));
+      },
+    });
+  }
+  if (need.npm) {
+    const bare = nodeFolders([skillDir]);
+    items.push({
+      label: 'the skill\'s own Node packages',
+      ok: !bare.length,
+      fix: `run npm ci in ${path.join(skillDir, 'scripts')}`,
+      add: () => {
+        for (const folder of bare) {
+          const verb = fs.existsSync(path.join(folder, 'package-lock.json')) ? 'ci' : 'install';
+          npm('npm', [verb, '--no-audit', '--no-fund', '--loglevel=error'], { cwd: folder, stdio: 'inherit' });
+        }
+      },
+    });
+  }
+  return items;
+}
+
+// What `doctor` reports: each tool, which skills use it and how to add it. All of them are optional.
+function report(skillDirs) {
   const line = (ok, label, users, fix) => {
-    console.log(`${ok ? 'ok     ' : 'MISSING'} ${label}  (${users})`);
-    if (!ok) todo.push(fix);
+    console.log(`${ok ? 'ok      ' : 'optional'} ${label}  (${users})${ok || !fix ? '' : `: ${fix}`}`);
   };
   for (const [name, spec] of Object.entries(TOOLS)) line(hasTool(name), name, spec[5], fixFor(name));
   const py = python();
   if (py) {
-    if (WINDOWS) line(works('python3', ['-c', '']), 'python3 command', 'skills that call python3', 'run install again');
+    if (WINDOWS) line(works('python3', ['-c', '']), 'python3 command', 'skills that call python3', 'or use `python`');
     const missing = missingModules(py);
     line(!missing.length, 'Python packages', 'design, day-in-my-life', missing.length && pipCommand(py, missing));
   }
-  line(codegraph.installed(), 'CodeGraph', 'code context for every /graut call', CODEGRAPH_FIX);
-  const bare = packsFolders.flatMap(nodeFolders);
-  line(!bare.length, 'skill packages', 'day-in-my-life, session-story, p5-paint-animation', 'run install again');
+  line(codegraph.installed(), 'CodeGraph', 'code context for every /graut call', codegraph.INSTALL);
+  const bare = nodeFolders(skillDirs);
+  line(!bare.length, 'skill packages', 'day-in-my-life, session-story, p5-paint-animation', 'run install --full');
   line(Number(process.versions.node.split('.')[0]) >= 22, 'Node.js 22 or newer', 'video skills', 'upgrade Node.js');
   console.log('note    GEMINI_API_KEY is needed only for image generation in `design`' + (process.env.GEMINI_API_KEY ? ' (set)' : ' (not set)'));
-  return todo;
 }
 
-module.exports = { run, works, shell, npm, TOOLS, hasTool, fixFor, ensureTool, addPython3, prepare, report };
+module.exports = { run, works, shell, npm, TOOLS, hasTool, fixFor, ensureTool, addPython3, prepare, report, installCodeGraph, needsOf };

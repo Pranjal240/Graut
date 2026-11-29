@@ -41,8 +41,26 @@ jobs:
           mkdir -p "$HOME/.codex" /tmp/run && cd /tmp/run
           set -o pipefail
           npx --yes --package /tmp/graut.tgz graut-bhar-de --agents codex | tee install.log
-          grep -q "codex: graut installed with 36 skills inside" install.log
+          test -f "$HOME/.graut/codegraph/node_modules/@colbymchenry/codegraph/npm-shim.js"
+          grep -q "codex: 37 skills installed" install.log
           grep -q "le bhai isme graut bhardiya" install.log
+      - name: A normal user, without sudo, gets every skill and a working CodeGraph
+        shell: bash
+        run: |
+          useradd --create-home dev
+          su dev -c 'mkdir -p ~/proj/src && cd ~/proj && echo "export function formatRupees(a) { return a }" > src/money.js &&
+            npx --yes --package /tmp/graut.tgz graut-bhar-de --agents codex | tee ~/user.log &&
+            test "$(ls ~/.agents/skills/*/SKILL.md | wc -l)" -eq 37 &&
+            node ~/.agents/skills/graut/scripts/graut.js context formatRupees | tee ~/context.log &&
+            grep -q "money.js" ~/context.log'
+      - name: A video skill gets its missing tool installed (apt, as root)
+        shell: bash
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          apt-get remove -y -qq ffmpeg > /dev/null
+          ! command -v ffmpeg
+          node "$HOME/.agents/skills/graut/scripts/graut.js" tools brag-slim --install
+          ffmpeg -version | head -n 1
       - name: Doctor reports everything present
         shell: bash
         run: |
@@ -118,17 +136,20 @@ jobs:
           mv graut-bhar-de-*.tgz "$RUNNER_TEMP/graut.tgz"
           mkdir -p "$HOME/.codex" "$HOME/.claude" "$RUNNER_TEMP/run" && cd "$RUNNER_TEMP/run"
           set -o pipefail
-          npx --yes --package "$RUNNER_TEMP/graut.tgz" graut-bhar-de --agents claude,codex | tee install.log
-          grep -q "Graut plugin installed with the panel and 36 skills" install.log
-          grep -q "codex: graut installed with 36 skills inside" install.log
+          npx --yes --package "$RUNNER_TEMP/graut.tgz" graut-bhar-de --agents claude,codex --full | tee install.log
+          grep -q "Graut plugin installed with the panel and 37 skills" install.log
+          grep -q "codex: 37 skills installed" install.log
+          test "$(ls "$HOME"/.agents/skills/*/SKILL.md | wc -l)" -eq 37
           claude plugin list | grep -q "graut@graut"
+      - name: CodeGraph came with the install, in Graut's own folder
+        run: test -f "$HOME/.graut/codegraph/node_modules/@colbymchenry/codegraph/npm-shim.js"
       - name: Doctor
         run: |
           cd "$RUNNER_TEMP/run"
           npx --yes --package "$RUNNER_TEMP/graut.tgz" graut-bhar-de doctor --agents claude,codex
       - name: Skill tools really run
         run: |
-          P="$HOME/.agents/skills/graut/packs"
+          P="$HOME/.agents/skills"
           PY=$(command -v python3 >/dev/null && python3 -c "" 2>/dev/null && echo python3 || echo python)
           mkdir -p "$RUNNER_TEMP/skills" && cd "$RUNNER_TEMP/skills"
           echo "design system search"
@@ -141,20 +162,27 @@ jobs:
           # started directly, as the skill's instructions do it
           "$P/impeccable/scripts/impeccable" detect index.html 2>&1 | tee detect.log || true
           grep -q "low-contrast" detect.log
+      - name: A video skill gets its missing tool installed (Homebrew, or apt with sudo)
+        if: runner.os != 'Windows'
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then brew uninstall --ignore-dependencies ffmpeg > /dev/null; else sudo apt-get remove -y -qq ffmpeg > /dev/null; fi
+          if command -v ffmpeg; then echo "ffmpeg is still present, so nothing is proven"; exit 1; fi
+          node "$HOME/.agents/skills/graut/scripts/graut.js" tools hyperframes --install
+          ffmpeg -version | head -n 1
       - name: Every skill's own tools
         run: npm run test:skills
       - name: The skills' own test suites
         run: |
           if [ "$RUNNER_OS" = "Windows" ]; then PY=python; EXTRA=""; else PY=python3; EXTRA="--user --break-system-packages"; fi
           $PY -m pip install --quiet $EXTRA pytest pytest-mock pytest-cov
-          cd skills/graut/packs
+          cd skills
           for pack in design-system brand ui-styling; do $PY -m pytest "$pack/scripts/tests" -q -p no:cacheprovider; done
           # the five skipped files test the author's own repository, which is not bundled
           T=ui-ux-pro-max/scripts/tests
           $PY -m pytest "$T" -q -p no:cacheprovider --ignore="$T/test_catalog_refresh.py" --ignore="$T/test_catalog_summary_line_endings.py" --ignore="$T/test_design_system_tokens.py" --ignore="$T/test_relevance_evaluator.py" --ignore="$T/test_skill_script_paths.py"
       - name: Music beat analysis (brag)
         run: |
-          P="$HOME/.agents/skills/graut/packs/brag/scripts"
+          P="$HOME/.agents/skills/brag/scripts"
           mkdir -p "$RUNNER_TEMP/beat" && cd "$RUNNER_TEMP/beat"
           ffmpeg -loglevel error -f lavfi -i "sine=frequency=440:beep_factor=4:duration=12" beat.wav
           uv run --project "$P" python "$P/analyze_music_cues.py" beat.wav --output-json cues.json --output-md cues.md
@@ -167,7 +195,7 @@ jobs:
           S=$(command -v skillspector || echo "$(uv tool dir --bin)/skillspector")
           cd "$RUNNER_TEMP"
           # Windows refuses --output, so the report is read from standard output, as the skill says
-          "$S" scan "$HOME/.agents/skills/graut/packs/web-design-guidelines" --no-llm --format json > scan.json || true
+          "$S" scan "$HOME/.agents/skills/web-design-guidelines" --no-llm --format json > scan.json || true
           node -e "const r = require('fs').readFileSync('scan.json', 'utf8'); JSON.parse(r); console.log(r.slice(0, 600))"
       - name: Finding more skills
         run: node "$HOME/.agents/skills/graut/scripts/graut.js" find "kubernetes deploy" | grep -i kubernetes
@@ -185,7 +213,7 @@ jobs:
           test -s out.mp4
       - name: A skill's video project renders (x-posting-license)
         run: |
-          P="$HOME/.agents/skills/graut/packs"
+          P="$HOME/.agents/skills"
           cp assets/icon.jpg "$RUNNER_TEMP/avatar.jpg" && cd "$RUNNER_TEMP/skills"
           node "$P/x-posting-license/scripts/build.mjs" --out license --name Demo --handle demo --joined "JAN 2026" --followers 1 --following 2 --posts 3 --bio hi --avatar "$RUNNER_TEMP/avatar.jpg"
           npx --yes hyperframes@latest render license -o license.mp4
@@ -199,12 +227,13 @@ jobs:
         run: |
           cd "$RUNNER_TEMP/run"
           npx --yes --package "$RUNNER_TEMP/graut.tgz" graut-bhar-de upgrade --agents codex --no-system-deps | tee upgrade.log
-          grep -q "codex: graut installed with .* skills inside" upgrade.log
+          grep -Eq "codex: (graut installed with [0-9]+ skills inside|[0-9]+ skills installed)" upgrade.log
       - name: git clone route
         run: |
           cd "$RUNNER_TEMP"
           git clone -c core.longpaths=true --depth 1 "https://github.com/${GITHUB_REPOSITORY}.git" fresh
-          node fresh/skills/graut/scripts/graut.js --agents cursor --no-system-deps | grep -q "cursor: graut installed with 36 skills inside"
+          node fresh/skills/graut/scripts/graut.js --agents cursor --no-system-deps | grep -q "cursor: 37 skills installed"
+          test "$(ls "$HOME"/.cursor/skills/*/SKILL.md | wc -l)" -eq 37
       - name: Claude Code plugin straight from GitHub
         env:
           CLAUDE_CONFIG_DIR: ${{ runner.temp }}/claude-from-github
@@ -213,7 +242,28 @@ jobs:
           claude plugin install graut@graut
           claude plugin list | grep -q "graut@graut"
       - name: skills CLI finds Graut
-        run: npx --yes skills add "${GITHUB_REPOSITORY}" --list | grep -i graut
+        run: npx --yes skills add "${GITHUB_REPOSITORY}" --list | grep "Found 37 skills"
+      - name: skills CLI installs every skill for Antigravity and Codex
+        run: |
+          export HOME="$RUNNER_TEMP/skills-home"
+          mkdir -p "$HOME"
+          if [ "$RUNNER_OS" = "Windows" ]; then export USERPROFILE="$(cygpath -w "$HOME")"; fi
+          cd "$RUNNER_TEMP"
+          npx --yes skills add "${GITHUB_REPOSITORY}" -g -a antigravity -a codex -s '*' -y
+          for d in "$HOME/.gemini/config/skills" "$HOME/.agents/skills"; do
+            echo "$d: $(ls "$d"/*/SKILL.md | wc -l)"
+            test "$(ls "$d"/*/SKILL.md | wc -l)" -eq 37
+          done
+      - name: A plain install lists every skill and leaves instruction files alone
+        run: |
+          export HOME="$RUNNER_TEMP/plain-home"
+          mkdir -p "$HOME/.gemini" && echo "mine" > "$HOME/.gemini/GEMINI.md"
+          if [ "$RUNNER_OS" = "Windows" ]; then export USERPROFILE="$(cygpath -w "$HOME")"; fi
+          cd "$RUNNER_TEMP/run"
+          npx --yes --package "$RUNNER_TEMP/graut.tgz" graut-bhar-de --agents antigravity,gemini,cursor | tee plain.log
+          for d in .gemini/config/skills .gemini/skills .cursor/skills; do test "$(ls "$HOME/$d"/*/SKILL.md | wc -l)" -eq 37; done
+          test "$(cat "$HOME/.gemini/GEMINI.md")" = "mine"
+          grep -q "le bhai isme graut bhardiya" plain.log
       - name: Uninstall
         run: |
           cd "$RUNNER_TEMP/run"

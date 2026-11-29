@@ -1,7 +1,7 @@
 // Pure helpers for the panel: nothing here touches the engine.
 // The metrics drawing and the definition, caller and reuse matching are adapted from ponytail 5.3.3
 // (hooks/band/metrics.ts), MIT License, Copyright (c) 2026 DietrichGebert.
-// The license text is in ../skills/graut/packs/ponytail/UPSTREAM-LICENSE.
+// The license text is in ../skills/ponytail/UPSTREAM-LICENSE.
 import type { Tests } from '../types'
 
 export const money = (usd: number | null) => (usd === null ? 'n/a' : `$${usd.toFixed(2)}`)

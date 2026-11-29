@@ -34,9 +34,6 @@
         "gravitas-typescript": "skills/gravitas-typescript"
       },
       "patch": {
-        "gravitas/scripts/doctor.py": {
-          "\"SKILL.md\"": "\"PACK.md\""
-        },
         "gravitas/references/recovery.md": {
           "(../../../docs/edge-cases.md": "(https://github.com/udaysharmadev/Gravitas/blob/e0d22cd4f7639b1af3899bc3e70d314b2ae6339a/docs/edge-cases.md"
         }
@@ -56,7 +53,7 @@
         "ui-styling": ".claude/skills/ui-styling"
       },
       "patch": {
-        "ui-ux-pro-max/PACK.md": {
+        "ui-ux-pro-max/SKILL.md": {
           "${CLAUDE_PLUGIN_ROOT}/.claude/skills/ui-ux-pro-max": "<skill-dir>"
         }
       }

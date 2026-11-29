@@ -4,15 +4,15 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { parseArgs } = require('util');
-const { run, works, shell, npm, ensureTool, fixFor, TOOLS, prepare, report } = require('./setup.js');
+const { run, works, shell, npm, ensureTool, fixFor, TOOLS, hasTool, prepare, report, installCodeGraph, needsOf } = require('./setup.js');
 const { buildMap } = require('./map.js');
-const { context, installed: hasCodeGraph, indexedRoot, real } = require('./context.js');
+const { context, installed: hasCodeGraph, installedByUser, indexedRoot, real, INSTALL: CODEGRAPH_COMMAND } = require('./context.js');
 
 const SKILL_DIR = path.dirname(__dirname);
 // The npm package or clone this script runs from; it also holds the Claude Code plugin.
 const PACKAGE = path.join(SKILL_DIR, '..', '..');
-// The specialists live inside Graut as PACK.md files, so agents list one skill and load the rest on demand.
-const PACKS = path.join(SKILL_DIR, 'packs');
+// Graut and every specialist are folders side by side, so each agent lists them all.
+const SKILLS = path.dirname(SKILL_DIR);
 const TAG = 'Pranjal240/Graut'; // written into the marker of everything Graut installs
 // GRAUT_HOME points everything at a sandbox (used by tests); agent env overrides are ignored then.
 const HOME = process.env.GRAUT_HOME || os.homedir();
@@ -72,7 +72,7 @@ const block = (level) => {
 
 const loadManifest = () => JSON.parse(fs.readFileSync(MANIFEST, 'utf8'));
 const coreNames = (manifest) => manifest.sources.flatMap((s) => Object.keys(s.skills || {}));
-const havePacks = (dir, names) => names.filter((n) => fs.existsSync(path.join(dir, n, 'PACK.md')));
+const have = (dir, names) => names.filter((n) => fs.existsSync(path.join(dir, n, 'SKILL.md')));
 // Claude installed Graut as a plugin and already has it; a second copy would list it twice.
 const isPlugin = () => SKILL_DIR.startsWith(path.join(CLAUDE, 'plugins') + path.sep);
 
@@ -87,7 +87,9 @@ function fetchSource(source, paths) {
   const dir = path.join(VENDOR, source.id);
   const url = /^[\w.-]+\/[\w.-]+$/.test(source.repo) ? `https://github.com/${source.repo}.git` : source.repo;
   try {
-    if (!fs.existsSync(path.join(dir, '.git'))) {
+    // a download that a temporary-file cleaner has half removed is started again
+    if (!works('git', ['--git-dir', path.join(dir, '.git'), 'rev-parse', '--git-dir'])) {
+      remove(dir);
       fs.mkdirSync(dir, { recursive: true });
       git(dir, 'init', '-q');
       git(dir, 'remote', 'add', 'origin', url);
@@ -149,8 +151,13 @@ function makeRunnable(dir) {
   }
 }
 
-// Never overwrites a folder Graut did not install: those carry no .graut marker.
-const isUsers = (dest) => fs.existsSync(dest) && !fs.existsSync(path.join(dest, '.graut'));
+// A copy of one of Graut's skills made by another tool (the skills installer, a copy from GitHub):
+// Graut's own folder holds its script, and every bundled specialist a license file with this name.
+const isGrautCopy = (dir) =>
+  fs.existsSync(path.join(dir, 'scripts', 'graut.js')) ||
+  (fs.statSync(dir).isDirectory() && fs.readdirSync(dir).some((file) => file.startsWith('UPSTREAM-LICENSE')));
+// Never overwrites a folder the user made: it has neither Graut's marker nor Graut's files.
+const isUsers = (dest) => fs.existsSync(dest) && !fs.existsSync(path.join(dest, '.graut')) && !isGrautCopy(dest);
 
 function place(from, dest, tag) {
   if (path.resolve(from) === path.resolve(dest) || isUsers(dest)) return 'kept';
@@ -158,6 +165,22 @@ function place(from, dest, tag) {
   fs.cpSync(from, dest, { recursive: true, filter: noLinks });
   fs.writeFileSync(path.join(dest, '.graut'), `${tag}\n`);
   return 'installed';
+}
+
+// Puts every skill into one agent's skills folder. Returns what is there now and what was left alone.
+function placeSkills(folder, names) {
+  const ready = [];
+  const kept = [];
+  for (const name of ['graut', ...names]) {
+    const from = name === 'graut' ? SKILL_DIR : path.join(SKILLS, name);
+    const dest = path.join(folder, name);
+    if (!fs.existsSync(path.join(from, 'SKILL.md'))) continue; // reported as missing from this copy
+    if (place(from, dest, TAG) === 'installed' || path.resolve(from) === path.resolve(dest)) {
+      if (name === 'graut') pinPaths(dest);
+      ready.push(dest);
+    } else kept.push(name);
+  }
+  return { ready, kept };
 }
 
 // Writes an installed skill's own folder into its instructions: a model that has to work the path
@@ -215,7 +238,7 @@ function installPlugin() {
   if (claude('--version').status !== 0) return false;
   if (path.resolve(PACKAGE) !== path.resolve(PLUGIN)) {
     remove(PLUGIN);
-    for (const part of ['.claude-plugin', 'assets', 'commands', 'hooks', 'skills', 'types', 'README.md', 'LICENSE']) {
+    for (const part of ['.claude-plugin', 'assets', 'hooks', 'skills', 'types', 'README.md', 'LICENSE']) {
       const from = path.join(PACKAGE, part);
       if (fs.existsSync(from)) fs.cpSync(from, path.join(PLUGIN, part), { recursive: true, filter: noLinks });
     }
@@ -236,7 +259,10 @@ function pickAgents(list) {
     }
     return names;
   }
-  const found = Object.keys(AGENTS).filter((n) => AGENTS[n].detect.some((p) => fs.existsSync(p)));
+  // an agent counts when it is on this machine, or when Graut was already put there (--agents)
+  const found = Object.keys(AGENTS).filter((n) =>
+    [...AGENTS[n].detect, path.join(AGENTS[n].skills, 'graut', '.graut')].some((p) => fs.existsSync(p))
+  );
   return found.length ? found : ['codex']; // ~/.agents/skills is the shared fallback
 }
 
@@ -261,9 +287,8 @@ function activate(file, level) {
 
 // `graut level` shows the level; `graut level ultra` changes it for every agent.
 function level(name, opts) {
-  const before = savedLevel();
   if (!name) {
-    console.log(`Graut level: ${before} (choose from ${LEVELS.join(', ')})`);
+    console.log(`Graut level: ${savedLevel()} (choose from ${LEVELS.join(', ')})`);
     return 0;
   }
   if (!LEVELS.includes(name)) throw new Error(`unknown level "${name}". Choose from: ${LEVELS.join(', ')}`);
@@ -271,10 +296,10 @@ function level(name, opts) {
   fs.writeFileSync(LEVEL_FILE, `${name}\n`);
   for (const agent of pickAgents(opts.agents)) {
     const { memory } = AGENTS[agent];
-    // Files without the note are left alone, unless "off" is what removed it.
+    // Only a file that already holds Graut's note is edited, unless the user asks with --activate.
     if (agent === 'claude' && pluginKnown('graut@graut')) {
       deactivate(memory); // the plugin's session start reads the new level
-    } else if (memory && (isActive(memory) || (before === 'off' && !opts['no-activate']))) {
+    } else if (memory && (isActive(memory) || opts.activate)) {
       activate(memory, name);
       console.log(`${agent}: ${memory} updated`);
     }
@@ -332,78 +357,87 @@ function ensureScanner(manifest) {
   return findScanner();
 }
 
+// Code lookup is on by default. A failure is reported and never stops the install.
+function addCodeGraph() {
+  if (installCodeGraph()) return true;
+  console.log(`CodeGraph could not be added just now. Every skill still works. Try again with: ${CODEGRAPH_COMMAND}`);
+  return false;
+}
+
 async function install(opts) {
   console.log(`\n${SAY.start}\n`);
-  const autoInstall = !opts['no-system-deps'];
-  const todo = Object.keys(TOOLS).filter((t) => !ensureTool(t, autoInstall)).map(fixFor);
-  if (Number(process.versions.node.split('.')[0]) < 22) todo.push('upgrade Node.js to 22+ for the video skills');
+  // Only the skills are installed by default; --full adds every tool they can use.
+  const full = Boolean(opts.full) && !opts['no-system-deps'];
+  const todo = [];
 
   const manifest = loadManifest();
   const names = coreNames(manifest);
   const agents = pickAgents(opts.agents);
   console.log(`Agents: ${agents.join(', ')}`);
-  const bundled = havePacks(PACKS, names);
+  const bundled = have(SKILLS, names);
   if (bundled.length < names.length) {
     todo.push(`${names.length - bundled.length} skills are missing from this copy; run: ${CMD}`);
   }
 
   const failed = [];
-  const packsFolders = [];
-  let merged = 0;
+  const ready = []; // every skill folder installed, for the tools some of them need
   let plugin = false;
   for (const agent of agents) {
     const { skills, memory } = AGENTS[agent];
-    const dest = path.join(skills, 'graut');
     try {
-      merged += removeOurs(skills, names);
       if (agent === 'claude' && isPlugin()) {
         console.log('claude: Graut is already installed as a plugin');
-        packsFolders.push(PACKS);
+        ready.push(...['graut', ...bundled].map((n) => path.join(SKILLS, n)));
       } else if (agent === 'claude' && !opts['no-plugin'] && installPlugin()) {
         plugin = true;
-        removeOurs(skills, ['graut']); // the plugin brings the skill; a second copy would list it twice
-        console.log(`claude: Graut plugin installed with the panel and ${bundled.length} skills`);
-        packsFolders.push(path.join(PLUGIN, 'skills', 'graut', 'packs'));
-      } else if (isUsers(dest)) {
-        console.log(`${agent}: kept your own "graut" folder at ${dest}`);
+        removeOurs(skills, ['graut', ...names]); // the plugin brings the skills; copies would list them twice
+        console.log(`claude: Graut plugin installed with the panel and ${bundled.length + 1} skills`);
+        ready.push(...['graut', ...bundled].map((n) => path.join(PLUGIN, 'skills', n)));
       } else {
-        if (place(SKILL_DIR, dest, TAG) === 'installed') pinPaths(dest);
-        packsFolders.push(path.join(dest, 'packs'));
-        console.log(`${agent}: graut installed with ${havePacks(path.join(dest, 'packs'), names).length} skills inside`);
+        const placed = placeSkills(skills, names);
+        ready.push(...placed.ready);
+        console.log(`${agent}: ${placed.ready.length} skills installed in ${skills}`);
+        if (placed.kept.length) console.log(`${agent}: kept your own folders, not replaced: ${placed.kept.join(', ')}`);
         if (agent === 'claude' && !opts['no-plugin']) {
           todo.push('for the panel, in Claude Code run: /plugin marketplace add Pranjal240/Graut then /plugin install graut@graut');
         }
       }
-      // The plugin tells Claude at session start; a note in CLAUDE.md as well would say it twice
-      // and keep saying it after the plugin is switched off.
-      if (agent === 'claude' && (plugin || isPlugin())) deactivate(memory);
-      else if (memory && !opts['no-activate']) activate(memory, savedLevel());
+      // Instruction files are the user's. A note goes in only on request; an older one comes out.
+      if (memory) {
+        if (opts.activate && !(agent === 'claude' && (plugin || isPlugin()))) activate(memory, savedLevel());
+        else deactivate(memory);
+      }
     } catch (error) {
       failed.push(`${agent}: ${error.message}`);
     }
   }
-  if (merged) console.log(`\nMerged ${merged} separate skills from an older version into Graut.`);
-  packsFolders.forEach(makeRunnable);
+  ready.forEach(makeRunnable);
 
-  if (autoInstall) {
+  if (full) {
     const remember = (file) => {
       fs.mkdirSync(path.dirname(CREATED), { recursive: true });
       fs.appendFileSync(CREATED, `${file}\n`);
     };
-    todo.push(...prepare(packsFolders, remember));
+    todo.push(...Object.keys(TOOLS).filter((t) => !ensureTool(t, true)).map(fixFor));
+    todo.push(...prepare(ready, remember));
     ensureScanner(manifest);
   }
+  if (!opts['no-system-deps'] && !opts['no-codegraph']) addCodeGraph();
 
   for (const line of failed) console.log(`Failed: ${line}`);
   if (failed.length) todo.push('fix the failures above and run install again');
   if (plugin && pluginOn('ponytail@ponytail')) {
     console.log('\nGraut already includes ponytail. To see only the Graut panel: claude plugin disable ponytail@ponytail');
   }
-  console.log(`\n${todo.length ? SAY.need(todo.join(' ; ')) : SAY.done}`);
-  if (read(at('.graut', 'context')).trim() !== 'off' && hasCodeGraph()) {
-    console.log('Code context is on: Graut asks CodeGraph for the code a task needs, so your agent searches and reads less.');
+  if (!full) {
+    const extras = Object.keys(TOOLS).filter((t) => !hasTool(t)).map((t) => `  ${t} (${TOOLS[t][5]}): ${fixFor(t)}`);
+    if (extras.length) console.log(`\nOptional, only for the skills that use them:\n${extras.join('\n')}`);
   }
-  console.log('Restart your agent to load Graut.');
+  if (read(at('.graut', 'context')).trim() !== 'off' && hasCodeGraph()) {
+    console.log('\nCode context is on: Graut asks CodeGraph for the code a task needs, so your agent searches and reads less.');
+  }
+  console.log(`\n${todo.length ? SAY.need(todo.join(' ; ')) : SAY.done}`);
+  console.log('Restart your agent to load Graut. Then type /graut and your problem, or /graut and a skill name.');
   if (plugin) console.log('In Claude Code: /graut:graut for anything, or one skill directly, such as /graut:impeccable.');
   return failed.length ? 1 : 0;
 }
@@ -454,38 +488,38 @@ function uninstall(opts) {
     }
     remove(at('.graut'));
   }
-  console.log(`Removed ${removed} folders Graut installed. Your own skills were not touched.`);
+  console.log(`Removed ${removed} skill folders Graut installed. Your own skills were not touched.`);
   console.log('Tools and Python packages stay, because other programs may use them.');
-  if (hasCodeGraph()) console.log('CodeGraph stays too. To remove it: npm uninstall -g @colbymchenry/codegraph');
+  if (installedByUser()) console.log('A CodeGraph you installed yourself stays. To remove it: npm uninstall -g @colbymchenry/codegraph');
   console.log('Close and reopen your agent: a session that is already open shows Graut until then.');
   return 0;
 }
 
 function doctor(opts) {
   const names = coreNames(loadManifest());
-  const packsFolders = [];
-  const skillLines = [];
+  const all = ['graut', ...names];
+  const folders = [];
+  const lines = [];
   const bare = []; // agents found on this machine that Graut is not installed for
   let absent = 0;
   for (const agent of pickAgents(opts.agents)) {
     const asPlugin = agent === 'claude' && (isPlugin() || fs.existsSync(PLUGIN));
-    const dir = asPlugin ? (isPlugin() ? SKILL_DIR : path.join(PLUGIN, 'skills', 'graut')) : path.join(AGENTS[agent].skills, 'graut');
-    const found = fs.existsSync(path.join(dir, 'SKILL.md')) ? havePacks(path.join(dir, 'packs'), names).length : 0;
-    if (!found && !opts.agents) {
+    const dir = asPlugin ? (isPlugin() ? SKILLS : path.join(PLUGIN, 'skills')) : AGENTS[agent].skills;
+    const found = have(dir, ['graut']).length ? have(dir, all) : [];
+    if (!found.length && !opts.agents) {
       bare.push(agent);
       continue;
     }
-    absent += names.length - found;
-    if (found) packsFolders.push(path.join(dir, 'packs'));
-    skillLines.push(`${agent}: ${found}/${names.length} skills inside graut${asPlugin ? ' (plugin, with the panel)' : ''}`);
+    absent += all.length - found.length;
+    folders.push(...found.map((n) => path.join(dir, n)));
+    lines.push(`${agent}: ${found.length}/${all.length} skills${asPlugin ? ' (plugin, with the panel)' : ''}`);
   }
-  const todo = report(packsFolders);
-  if (!skillLines.length) absent += 1; // installed nowhere
-  else if (bare.length) skillLines.push(`note    not installed for ${bare.join(', ')} (add with: ${CMD} --agents ${bare.join(',')})`);
-  console.log(`\n${skillLines.join('\n')}`);
-  if (absent) todo.push(`run: ${CMD}`);
-  console.log(`\n${todo.length ? SAY.need([...new Set(todo)].join(' ; ')) : SAY.done}`);
-  return todo.length ? 1 : 0;
+  report(folders); // tools are optional: they never make the check fail
+  if (!lines.length) absent += 1; // installed nowhere
+  else if (bare.length) lines.push(`note    not installed for ${bare.join(', ')} (add with: ${CMD} --agents ${bare.join(',')})`);
+  console.log(`\n${lines.join('\n')}`);
+  console.log(`\n${absent ? SAY.need(`run: ${CMD}`) : SAY.done}`);
+  return absent ? 1 : 0;
 }
 
 // Claude Code runs this when a session starts. Silent if CLAUDE.md already says the same.
@@ -529,11 +563,11 @@ function readLibrary(id, file) {
 // Every skill already on this machine: Graut's packs, added ones, all agents and this project.
 function localSkills() {
   const project = ['.claude', '.agents', '.agent'].map((d) => path.resolve(d, 'skills'));
-  const dirs = [PACKS, ADDED, ...project, ...Object.values(AGENTS).map((a) => a.skills)];
+  const dirs = [SKILLS, ADDED, ...project, ...Object.values(AGENTS).map((a) => a.skills)];
   const found = new Map();
   for (const dir of dirs) {
     for (const name of fs.existsSync(dir) ? fs.readdirSync(dir) : []) {
-      const file = path.join(dir, name, dir === PACKS ? 'PACK.md' : 'SKILL.md');
+      const file = path.join(dir, name, 'SKILL.md');
       if (name === 'graut' || !fs.existsSync(file)) continue;
       const head = fs.readFileSync(file, 'utf8').split(/^---\s*$/m)[1] || '';
       // description may continue on indented lines
@@ -629,6 +663,45 @@ function add(id, opts) {
   }
 }
 
+// `graut tools <skill>` shows what a skill needs here; with --install it adds what is missing.
+function tools(names, opts) {
+  const needs = JSON.parse(fs.readFileSync(path.join(SKILL_DIR, 'needs.json'), 'utf8'));
+  const manifest = loadManifest();
+  const bundled = ['graut', ...coreNames(manifest)];
+  if (!names.length) throw new Error(`say which skill: ${CMD} tools brag`);
+  const unknown = names.filter((name) => !bundled.includes(name));
+  if (unknown.length) throw new Error(`no skill called "${unknown.join(', ')}"`);
+  const script = path.join(SKILL_DIR, 'scripts', 'graut.js').split(path.sep).join('/');
+  let short = false;
+  for (const name of names) {
+    if (!needs[name]) {
+      console.log(`${name} needs nothing extra.`);
+      continue;
+    }
+    const dir = path.join(SKILLS, name);
+    const check = () => needsOf(needs[name], dir);
+    if (opts.install) {
+      for (const item of check()) {
+        if (item.ok || !item.add) continue;
+        console.log(`Installing ${item.label} ...`);
+        item.add();
+      }
+      if (needs[name].scanner) ensureScanner(manifest);
+    }
+    const items = check();
+    if (needs[name].scanner) items.push({ label: 'SkillSpector scanner', ok: Boolean(findScanner()), fix: `${CMD} tools ${name} --install` });
+    console.log(`${name}:`);
+    for (const item of items) console.log(`  ${item.ok ? 'ok     ' : 'missing'} ${item.label}${item.ok ? '' : `: ${item.fix}`}`);
+    if (items.every((item) => item.ok)) continue;
+    short = true;
+    if (opts.install) console.log('  A tool installed just now may only be found after the terminal or agent is reopened.');
+    else console.log(`  To install what is missing: node "${script}" tools ${name} --install`);
+  }
+  if (!short) console.log(`\n${SAY.done}`);
+  // looking is never a failure; an install that left something missing is
+  return opts.install && short ? 1 : 0;
+}
+
 const HELP = `${SAY.help}
 
 Run as: ${CMD} [command]
@@ -641,13 +714,17 @@ Run as: ${CMD} [command]
   level [name]         show or set how hard Graut works: ${LEVELS.join(', ')}
   panel [on|off]       show or hide the Claude Code panel
   context <words>      relevant code and callers for a task (context off stops it)
+  codegraph            add or repair CodeGraph, the code lookup
+  tools <skill>        what a skill needs on this machine; --install adds it
   uninstall            remove everything Graut installed
 
 Options
   --agents a,b         ${Object.keys(AGENTS).join(', ')} (default: every agent found)
-  --no-activate        do not edit CLAUDE.md / AGENTS.md / GEMINI.md
+  --no-codegraph       skip CodeGraph, the code lookup (about 60 MB download, 280 MB on disk)
+  --full               also install every tool the skills can use
+  --activate           add an always-on note to CLAUDE.md / AGENTS.md / GEMINI.md
   --no-plugin          Claude Code: copy the skill only, without the plugin and panel
-  --no-system-deps     do not install tools, packages or anything else the skills need
+  --no-system-deps     never install or ask about anything but the skills
   --allow-risky        with add: add it even if the scan fails or is missing`;
 
 function main(argv) {
@@ -658,7 +735,12 @@ function main(argv) {
     allowPositionals: true,
     options: {
       agents: { type: 'string' },
-      'no-activate': flag,
+      'no-activate': flag, // accepted from older instructions: it is now the default
+      activate: flag,
+      full: flag,
+      'with-codegraph': flag, // accepted from older instructions: it is now the default
+      'no-codegraph': flag,
+      install: flag, // with tools: add what is missing
       'no-plugin': flag,
       'no-system-deps': flag,
       'allow-risky': flag,
@@ -677,6 +759,12 @@ function main(argv) {
   if (command === 'hook') return hook();
   if (command === 'level') return level(rest[0], values);
   if (command === 'panel') return panel(rest[0]);
+  if (command === 'codegraph') {
+    if (!addCodeGraph()) return 1;
+    console.log(`CodeGraph is ready.\n\n${SAY.done}`);
+    return 0;
+  }
+  if (command === 'tools') return tools(rest, values);
   if (command === 'find') return find(rest);
   if (command === 'add' && rest[0]) return add(rest[0], values);
   console.log(HELP);
