@@ -22,7 +22,14 @@ jobs:
     container: ubuntu:24.04
     steps:
       - name: Make the container behave like a normal machine
-        run: apt-get update -qq && apt-get install -y -qq sudo curl ca-certificates
+        run: |
+          # Ubuntu's servers time out now and then
+          echo 'Acquire::Retries "5";' > /etc/apt/apt.conf.d/80-retries
+          for attempt in 1 2 3 4 5; do
+            apt-get update -qq && apt-get install -y -qq sudo curl ca-certificates && break
+            sleep 30
+          done
+          command -v curl
       - name: README Linux step 1 - Node.js, git, Python, FFmpeg
         run: |
           curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
@@ -242,7 +249,13 @@ jobs:
           claude plugin install graut@graut
           claude plugin list | grep -q "graut@graut"
       - name: skills CLI finds Graut
-        run: npx --yes skills add "${GITHUB_REPOSITORY}" --list | grep "Found 37 skills"
+        env:
+          # in GitHub's environment the count is coloured, which splits the words apart
+          NO_COLOR: '1'
+          FORCE_COLOR: '0'
+        run: |
+          npx --yes skills add "${GITHUB_REPOSITORY}" --list 2>&1 | tee list.log
+          grep -a "Found 37 skills" list.log
       - name: skills CLI installs every skill for Antigravity and Codex
         run: |
           export HOME="$RUNNER_TEMP/skills-home"

@@ -222,7 +222,7 @@ test('a skill\'s tools are checked, and installed only on request, with this sys
     fs.chmodSync(path.join(bin, name), 0o755);
   }
   // sudo without a password: drop its option and run the command
-  write(path.join(bin, 'sudo'), '#!/bin/sh\n[ "$1" = "-n" ] && shift\nexec "$@"\n');
+  write(path.join(bin, 'sudo'), '#!/bin/sh\n[ "$1" = "-n" ] && shift\n# the folders holding "true" may be hidden from this test\n[ "$1" = "true" ] && exit 0\nexec "$@"\n');
   fs.chmodSync(path.join(bin, 'sudo'), 0o755);
   const key = Object.keys(sandbox).find((k) => k.toUpperCase() === 'PATH');
   const clean = sandbox[key].split(path.delimiter).filter((d) => !['ffmpeg', 'ffmpeg.exe'].some((f) => fs.existsSync(path.join(d, f))));
