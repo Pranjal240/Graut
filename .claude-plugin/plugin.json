@@ -1,7 +1,7 @@
 {
   "name": "graut",
-  "version": "1.7.0",
-  "description": "Web, AI, machine learning or any software problem: sabme Graut bhar denge. One skill that plans, builds and verifies, by Pranjal",
+  "version": "2.0.0",
+  "description": "One coding-agent skill for planning, building and verifying software.",
   "author": {
     "name": "Pranjal",
     "url": "https://github.com/Pranjal240"

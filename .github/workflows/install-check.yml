@@ -40,24 +40,24 @@ jobs:
           python3 -m pip install --user --break-system-packages google-genai
       - uses: actions/checkout@v5
       - name: Build the package from this commit
-        run: npm pack --silent && mv graut-bhar-de-*.tgz /tmp/graut.tgz
+        run: npm pack --silent && mv graut-daily-assist-*.tgz /tmp/graut.tgz
       - name: One-command install
         shell: bash
         run: |
           export PATH="$HOME/.local/bin:$PATH"
           mkdir -p "$HOME/.codex" /tmp/run && cd /tmp/run
           set -o pipefail
-          npx --yes --package /tmp/graut.tgz graut-bhar-de --agents codex | tee install.log
+          npx --yes --package /tmp/graut.tgz graut --agents codex | tee install.log
           test -f "$HOME/.graut/codegraph/node_modules/@colbymchenry/codegraph/npm-shim.js"
-          grep -q "codex: 37 skills installed" install.log
-          grep -q "le bhai isme graut bhardiya" install.log
+          grep -q "codex: Graut installed with 36 modules" install.log
+          grep -q "Graut is ready" install.log
       - name: A normal user, without sudo, gets every skill and a working CodeGraph
         shell: bash
         run: |
           useradd --create-home dev
           su dev -c 'mkdir -p ~/proj/src && cd ~/proj && echo "export function formatRupees(a) { return a }" > src/money.js &&
-            npx --yes --package /tmp/graut.tgz graut-bhar-de --agents codex | tee ~/user.log &&
-            test "$(ls ~/.agents/skills/*/SKILL.md | wc -l)" -eq 37 &&
+            npx --yes --package /tmp/graut.tgz graut --agents codex | tee ~/user.log &&
+            test "$(ls ~/.agents/skills/*/SKILL.md | wc -l)" -eq 1 &&
             node ~/.agents/skills/graut/scripts/graut.js context formatRupees | tee ~/context.log &&
             grep -q "money.js" ~/context.log'
       - name: A video skill gets its missing tool installed (apt, as root)
@@ -72,7 +72,7 @@ jobs:
         shell: bash
         run: |
           export PATH="$HOME/.local/bin:$PATH"
-          cd /tmp/run && npx --yes --package /tmp/graut.tgz graut-bhar-de doctor --agents codex
+          cd /tmp/run && npx --yes --package /tmp/graut.tgz graut doctor --agents codex
       - name: Every skill's own tools
         shell: bash
         run: npm run test:skills
@@ -88,7 +88,7 @@ jobs:
         shell: bash
         run: |
           sudo npm install -g /tmp/graut.tgz
-          cd /tmp/run && npx graut help && graut level
+          cd /tmp/run && graut help && graut level
 
   check:
     strategy:
@@ -140,23 +140,23 @@ jobs:
           # build the package the way Windows does, with no file marked runnable
           if [ "$RUNNER_OS" != "Windows" ]; then find skills -type f -exec chmod 644 {} +; fi
           npm pack --silent
-          mv graut-bhar-de-*.tgz "$RUNNER_TEMP/graut.tgz"
+          mv graut-daily-assist-*.tgz "$RUNNER_TEMP/graut.tgz"
           mkdir -p "$HOME/.codex" "$HOME/.claude" "$RUNNER_TEMP/run" && cd "$RUNNER_TEMP/run"
           set -o pipefail
-          npx --yes --package "$RUNNER_TEMP/graut.tgz" graut-bhar-de --agents claude,codex --full | tee install.log
-          grep -q "Graut plugin installed with the panel and 37 skills" install.log
-          grep -q "codex: 37 skills installed" install.log
-          test "$(ls "$HOME"/.agents/skills/*/SKILL.md | wc -l)" -eq 37
+          npx --yes --package "$RUNNER_TEMP/graut.tgz" graut --agents claude,codex --full | tee install.log
+          grep -q "Graut plugin installed with the panel and 36 modules" install.log
+          grep -q "codex: Graut installed with 36 modules" install.log
+          test "$(ls "$HOME"/.agents/skills/*/SKILL.md | wc -l)" -eq 1
           claude plugin list | grep -q "graut@graut"
       - name: CodeGraph came with the install, in Graut's own folder
         run: test -f "$HOME/.graut/codegraph/node_modules/@colbymchenry/codegraph/npm-shim.js"
       - name: Doctor
         run: |
           cd "$RUNNER_TEMP/run"
-          npx --yes --package "$RUNNER_TEMP/graut.tgz" graut-bhar-de doctor --agents claude,codex
+          npx --yes --package "$RUNNER_TEMP/graut.tgz" graut doctor --agents claude,codex
       - name: Skill tools really run
         run: |
-          P="$HOME/.agents/skills"
+          P="$HOME/.agents/skills/graut/modules"
           PY=$(command -v python3 >/dev/null && python3 -c "" 2>/dev/null && echo python3 || echo python)
           mkdir -p "$RUNNER_TEMP/skills" && cd "$RUNNER_TEMP/skills"
           echo "design system search"
@@ -182,14 +182,14 @@ jobs:
         run: |
           if [ "$RUNNER_OS" = "Windows" ]; then PY=python; EXTRA=""; else PY=python3; EXTRA="--user --break-system-packages"; fi
           $PY -m pip install --quiet $EXTRA pytest pytest-mock pytest-cov
-          cd skills
+          cd skills/graut/modules
           for pack in design-system brand ui-styling; do $PY -m pytest "$pack/scripts/tests" -q -p no:cacheprovider; done
           # the five skipped files test the author's own repository, which is not bundled
           T=ui-ux-pro-max/scripts/tests
           $PY -m pytest "$T" -q -p no:cacheprovider --ignore="$T/test_catalog_refresh.py" --ignore="$T/test_catalog_summary_line_endings.py" --ignore="$T/test_design_system_tokens.py" --ignore="$T/test_relevance_evaluator.py" --ignore="$T/test_skill_script_paths.py"
       - name: Music beat analysis (brag)
         run: |
-          P="$HOME/.agents/skills/brag/scripts"
+          P="$HOME/.agents/skills/graut/modules/brag/scripts"
           mkdir -p "$RUNNER_TEMP/beat" && cd "$RUNNER_TEMP/beat"
           ffmpeg -loglevel error -f lavfi -i "sine=frequency=440:beep_factor=4:duration=12" beat.wav
           uv run --project "$P" python "$P/analyze_music_cues.py" beat.wav --output-json cues.json --output-md cues.md
@@ -202,7 +202,7 @@ jobs:
           S=$(command -v skillspector || echo "$(uv tool dir --bin)/skillspector")
           cd "$RUNNER_TEMP"
           # Windows refuses --output, so the report is read from standard output, as the skill says
-          "$S" scan "$HOME/.agents/skills/web-design-guidelines" --no-llm --format json > scan.json || true
+          "$S" scan "$HOME/.agents/skills/graut/modules/web-design-guidelines" --no-llm --format json > scan.json || true
           node -e "const r = require('fs').readFileSync('scan.json', 'utf8'); JSON.parse(r); console.log(r.slice(0, 600))"
       - name: Finding more skills
         run: node "$HOME/.agents/skills/graut/scripts/graut.js" find "kubernetes deploy" | grep -i kubernetes
@@ -220,7 +220,7 @@ jobs:
           test -s out.mp4
       - name: A skill's video project renders (x-posting-license)
         run: |
-          P="$HOME/.agents/skills"
+          P="$HOME/.agents/skills/graut/modules"
           cp assets/icon.jpg "$RUNNER_TEMP/avatar.jpg" && cd "$RUNNER_TEMP/skills"
           node "$P/x-posting-license/scripts/build.mjs" --out license --name Demo --handle demo --joined "JAN 2026" --followers 1 --following 2 --posts 3 --bio hi --avatar "$RUNNER_TEMP/avatar.jpg"
           npx --yes hyperframes@latest render license -o license.mp4
@@ -228,19 +228,19 @@ jobs:
       - name: Global install, then npx graut
         run: |
           npm install -g "$RUNNER_TEMP/graut.tgz"
-          cd "$RUNNER_TEMP/run" && npx graut help && graut level
+          cd "$RUNNER_TEMP/run" && graut help && graut level
       # installs whatever npm currently serves as newest, so it proves the command, not this commit's package
       - name: upgrade command
         run: |
           cd "$RUNNER_TEMP/run"
-          npx --yes --package "$RUNNER_TEMP/graut.tgz" graut-bhar-de upgrade --agents codex --no-system-deps | tee upgrade.log
-          grep -Eq "codex: (graut installed with [0-9]+ skills inside|[0-9]+ skills installed)" upgrade.log
+          npx --yes --package "$RUNNER_TEMP/graut.tgz" graut upgrade --agents codex --no-system-deps | tee upgrade.log
+          grep -Eq "codex: Graut installed with [0-9]+ modules" upgrade.log
       - name: git clone route
         run: |
           cd "$RUNNER_TEMP"
           git clone -c core.longpaths=true --depth 1 "https://github.com/${GITHUB_REPOSITORY}.git" fresh
-          node fresh/skills/graut/scripts/graut.js --agents cursor --no-system-deps | grep -q "cursor: 37 skills installed"
-          test "$(ls "$HOME"/.cursor/skills/*/SKILL.md | wc -l)" -eq 37
+          node fresh/skills/graut/scripts/graut.js --agents cursor --no-system-deps | grep -q "cursor: Graut installed with 36 modules"
+          test "$(ls "$HOME"/.cursor/skills/*/SKILL.md | wc -l)" -eq 1
       - name: Claude Code plugin straight from GitHub
         env:
           CLAUDE_CONFIG_DIR: ${{ runner.temp }}/claude-from-github
@@ -255,7 +255,7 @@ jobs:
           FORCE_COLOR: '0'
         run: |
           npx --yes skills add "${GITHUB_REPOSITORY}" --list 2>&1 | tee list.log
-          grep -a "Found 37 skills" list.log
+          grep -a "Found 1 skill" list.log
       - name: skills CLI installs every skill for Antigravity and Codex
         run: |
           export HOME="$RUNNER_TEMP/skills-home"
@@ -265,7 +265,7 @@ jobs:
           npx --yes skills add "${GITHUB_REPOSITORY}" -g -a antigravity -a codex -s '*' -y
           for d in "$HOME/.gemini/config/skills" "$HOME/.agents/skills"; do
             echo "$d: $(ls "$d"/*/SKILL.md | wc -l)"
-            test "$(ls "$d"/*/SKILL.md | wc -l)" -eq 37
+            test "$(ls "$d"/*/SKILL.md | wc -l)" -eq 1
           done
       - name: A plain install lists every skill and leaves instruction files alone
         run: |
@@ -273,12 +273,12 @@ jobs:
           mkdir -p "$HOME/.gemini" && echo "mine" > "$HOME/.gemini/GEMINI.md"
           if [ "$RUNNER_OS" = "Windows" ]; then export USERPROFILE="$(cygpath -w "$HOME")"; fi
           cd "$RUNNER_TEMP/run"
-          npx --yes --package "$RUNNER_TEMP/graut.tgz" graut-bhar-de --agents antigravity,gemini,cursor | tee plain.log
-          for d in .gemini/config/skills .gemini/skills .cursor/skills; do test "$(ls "$HOME/$d"/*/SKILL.md | wc -l)" -eq 37; done
+          npx --yes --package "$RUNNER_TEMP/graut.tgz" graut --agents antigravity,gemini,cursor | tee plain.log
+          for d in .gemini/config/skills .gemini/skills .cursor/skills; do test "$(ls "$HOME/$d"/*/SKILL.md | wc -l)" -eq 1; done
           test "$(cat "$HOME/.gemini/GEMINI.md")" = "mine"
-          grep -q "le bhai isme graut bhardiya" plain.log
+          grep -q "Graut is ready" plain.log
       - name: Uninstall
         run: |
           cd "$RUNNER_TEMP/run"
-          npx --yes --package "$RUNNER_TEMP/graut.tgz" graut-bhar-de uninstall
+          npx --yes --package "$RUNNER_TEMP/graut.tgz" graut uninstall
           test ! -d "$HOME/.agents/skills/graut"

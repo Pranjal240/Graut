@@ -1,8 +1,8 @@
 # Credits and licenses
 
-Graut (the master skill, playbooks, panel, installer and meme lines) is by Pranjal ([Pranjal240](https://github.com/Pranjal240)). The specialist work is other people's open source projects, copied here from the commits pinned in [sources.json](skills/graut/sources.json). Their copyright stays theirs, and each folder carries the author's license (`UPSTREAM-LICENSE`, plus `UPSTREAM-NOTICE*` where one exists).
+Graut combines its own routing, installation and verification workflow with techniques learned from the projects below. Its internal modules include code and reference material from these projects. Their licenses and notices accompany the files in each module.
 
-| Project | Author | License | Folders in `skills/` |
+| Project | Author | License | Internal modules |
 |---|---|---|---|
 | [ponytail](https://github.com/DietrichGebert/ponytail) | DietrichGebert | MIT | `ponytail`, `ponytail-*`; the code map, panel numbers and metrics drawing are adapted from its plugin |
 | [Gravitas](https://github.com/udaysharmadev/Gravitas) | udaysharmadev | MIT | `gravitas`, `gravitas-*` |
@@ -22,7 +22,7 @@ Graut (the master skill, playbooks, panel, installer and meme lines) is by Pranj
 
 ## Media and fonts
 
-- `assets/graut-logo.jpg` and `assets/icon.jpg`: a frame from a widely shared internet meme. It shows a real person, and the rights belong to them and to whoever recorded it. It is not covered by this repository's license and will be removed on request.
+- The grey agent and yellow aura are the Graut logo created for this release.
 - `assets/example-website.jpg`: a screenshot of a page Graut built.
 
 - Music in `brag`: "Happy Beats / Business Moves" Vol. 1, 9, 10, 11, 12 by Sascha Ende, [ende.app](https://ende.app/en), [CC BY 4.0](https://ende.app/en/standard-license). Credit it in videos that use it: "Music: Sascha Ende, ende.app (CC BY 4.0)".

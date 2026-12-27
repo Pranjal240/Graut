@@ -133,7 +133,7 @@ test('tests, code edits and specialists show up in the panel', async ($, on) => 
   const shows = async (text: RegExp) => (await ui.find({ type: 'Text', text })) !== undefined
   const edit = (file_path: string) => $.tool.call({ tool: 'Edit', file_path, old_string: 'a', new_string: 'b' })
 
-  await $.tool.call({ tool: 'Read', file_path: '/x/.graut/plugin/skills/impeccable/SKILL.md' })
+  await $.tool.call({ tool: 'Read', file_path: '/x/.graut/plugin/skills/graut/modules/impeccable/GUIDE.md' })
   // the router itself and someone else's skill are not counted
   await $.tool.call({ tool: 'Read', file_path: '/x/.graut/plugin/skills/graut/SKILL.md' })
   await $.tool.call({ tool: 'Read', file_path: '/x/.claude/skills/other/SKILL.md' })

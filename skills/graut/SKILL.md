@@ -1,11 +1,11 @@
 ---
 name: graut
-description: Graut, the router for its 36 bundled skills, which it picks between for you. Use whenever the user types /graut or says "graut" or "kya karu", with or without a skill name. Also call it before doing the work yourself for a job that needs several of those skills, such as a release audit, building or redesigning a website or UI, or a high-risk change. Never for a question, a rename, a small edit or an ordinary bug fix; do those directly, without this skill.
+description: Use Graut to plan, implement and verify software changes. Select focused internal guides for engineering, interface design, AI, machine learning and media tasks.
 argument-hint: "[task]  or  [specialist name] [task]"
 license: MIT
 ---
 
-# Graut: har software problem me graut bhar denge
+# Graut
 
 You are the lead. One request comes in; you work out what it really needs, load only the expertise that helps, finish it and prove it. `<GRAUT>` below is the folder that holds this file.
 
@@ -15,7 +15,7 @@ Do these before any other work.
 
 **Pick the skill.** If the request starts with a skill's name (`/graut impeccable audit this page`), use that skill. Otherwise choose by the job, using the tables below. Do not ask the user which one.
 
-**1. Read the skills the job needs.** Each is its own folder beside this one. For each name below that fits, read `<GRAUT>/../<name>/SKILL.md` (or call that skill by name if your agent can) and follow it. This is not optional, however easy the job looks.
+**1. Read the skills the job needs.** Each is its own folder inside modules/. For each name below that fits, read `<GRAUT>/modules/<name>/GUIDE.md` and follow it. This is not optional, however easy the job looks.
 
 | The job | Read all of these |
 |---|---|
@@ -46,32 +46,17 @@ It uses CodeGraph, a local index of the project: one call returns the relevant s
 
 Do these in order. Small models: follow them literally.
 
-1. Say the start line.
+1. Identify the requested outcome.
 2. Do both steps under "First, every time": the specialists, then the code context.
 3. Read the files you will change. Do not read again what step 2 already showed in full.
 4. Say the goal and the check that will prove it, in one line each.
 5. If the table under "Load" matches the task, read that file and follow it.
 6. Make the smallest complete change.
-7. Website or UI work: read `<GRAUT>/../impeccable/reference/craft-floor.md` and fix what fails it. The task is not done before this.
+7. Website or UI work: read `<GRAUT>/modules/impeccable/reference/craft-floor.md` and fix what fails it. The task is not done before this.
 8. Run the check. Failed: read the error, change something, run again.
-9. Passed: say what changed and the last line. Could not check: say the third line.
+9. Passed: report what changed and the check that passed. Describe any check you could not run.
 
 Never invent a file, a function, a command output or a result. Look, or say you do not know.
-
-## The four lines
-
-Say them exactly as written, each on its own line, and only while this skill is working on a task. Never add them to a reply that did not need this skill.
-
-| When | Line |
-|---|---|
-| You start working on a task, before anything else | **Tention mat le, teri problem me graut bhar denge** |
-| The user asks what to do, how to do it, or "kya karu" | **Isme Graut bhar denge** and then the answer |
-| Something only the user can provide is missing (key, access, permission, decision) and the job cannot be finished or checked without it | **teri problem me graut to bhar diya, par isse kam nhi chalega (do this: <the exact command or action>)** |
-| Solved, and you saw a check pass | **le bhai isme graut bhardiya** |
-
-- The last line is earned. If you could not check the work, or only part is solved, end with the third line instead, naming what is unverified and the action that settles it.
-- Once per task, not once per message.
-- Skip the jokes when the moment is serious: data loss, a security incident, money lost, someone in distress. Keep them out of code, commits and files.
 
 ## 1. Understand
 
@@ -116,7 +101,7 @@ Handle simple work with the steps above. Load more when it adds depth.
 | Training, evaluating or shipping a model | `ml.md` |
 | Anything broken | `debug.md` |
 
-**Specialists** go deeper: read `<GRAUT>/../<name>/SKILL.md`. Paths inside a skill are relative to its folder, and another skill it names is the folder with that name beside it. If one is not installed, say so once and do the job with what you have. Ask the user before any skill sends usage data anywhere.
+**Specialists** go deeper: read `<GRAUT>/modules/<name>/GUIDE.md`. Paths inside a skill are relative to its folder, and another skill it names is the folder with that name beside it. If one is not installed, say so once and do the job with what you have. Ask the user before any skill sends usage data anywhere.
 
 On Windows, if `python3` fails, run `python`.
 
@@ -147,7 +132,7 @@ It installs for the machine it runs on (winget on Windows, Homebrew on macOS, th
 | Is this skill or plugin safe to install | `skill-inspector` |
 | How to set up agents, commands, hooks, workflows | docs in `<GRAUT>/library/claude-code-best-practice/` |
 
-**A loaded specialist applies in full.** Follow its `SKILL.md` completely, with the references and scripts it names for this job. Never work from memory or a summary of it: the result must be at least what that skill gives on its own. Graut adds to it: the plan, the chain, the proof and the memory.
+**A loaded specialist applies in full.** Follow its `GUIDE.md` completely, with the references and scripts it names for this job. Never work from memory or a summary of it: the result must be at least what that skill gives on its own. Graut adds to it: the plan, the chain, the proof and the memory.
 
 When packs disagree: the user's words win, then the project's rules, then the pack closest to the task. If your agent already has a better tool, use it.
 
@@ -166,20 +151,20 @@ When packs disagree: the user's words win, then the project's rules, then the pa
 
 **Building or changing any website or UI runs the design chain without being asked.** Do not skip a step because the job looks small.
 
-1. Before writing UI code, read `<GRAUT>/../ui-ux-pro-max/SKILL.md` and run its design-system search (without Python, follow its rules by hand).
+1. Before writing UI code, read `<GRAUT>/modules/ui-ux-pro-max/GUIDE.md` and run its design-system search (without Python, follow its rules by hand).
 2. Build.
-3. Before calling it done, read `<GRAUT>/../impeccable/reference/craft-floor.md`, check the result against it and fix what fails.
-4. Look at the rendered page at phone and desktop widths. If you cannot, that is the third line.
+3. Before calling it done, read `<GRAUT>/modules/impeccable/reference/craft-floor.md`, check the result against it and fix what fails.
+4. Look at the rendered page at phone and desktop widths. If you cannot, report the missing check.
 
 The floor: readable contrast, a deliberate type and spacing scale, hover, focus, disabled, loading, empty and error states, keyboard access, controls that really work, and no layout breaks.
 
 ## Level
 
-The user picks how hard Graut works, from the panel or with `npx graut-bhar-de level <name>`. Follow the level named in the session reminder; with none, the word in `~/.graut/level`; with neither, use full.
+The user picks how hard Graut works, from the panel or with `npx graut-daily-assist level <name>`. Follow the level named in the session reminder; with none, the word in `~/.graut/level`; with neither, use full.
 
 | Level | Behaviour |
 |---|---|
-| off | Do not use Graut or its lines unless asked |
+| off | Do not use Graut unless asked |
 | lite | Short version only; load a specialist only when needed |
 | full | Everything in this file |
 | ultra | Load every matching playbook and specialist, plan in writing, verify by running, then review your own change |
@@ -248,7 +233,7 @@ Modelled on a person: `huashu-nuwa`. Anything else: write `<name>/SKILL.md` with
 node "<GRAUT>/scripts/graut.js" doctor
 ```
 
-If a skill is missing, name `npx graut-bhar-de` once. Full setup (missing tools, other agents, always-on) edits agent instruction files and installs software, so run `node "<GRAUT>/scripts/graut.js" install` only after the user agrees. A newer version: `npx graut-bhar-de@latest upgrade`, also only after the user agrees.
+If a skill is missing, name `npx graut-daily-assist` once. Full setup (missing tools, other agents, always-on) edits agent instruction files and installs software, so run `node "<GRAUT>/scripts/graut.js" install` only after the user agrees. A newer version: `npx graut-daily-assist upgrade`, also only after the user agrees.
 
 ## Always
 

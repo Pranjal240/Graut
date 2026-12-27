@@ -12,7 +12,7 @@ const SKILL_DIR = path.dirname(__dirname);
 // The npm package or clone this script runs from; it also holds the Claude Code plugin.
 const PACKAGE = path.join(SKILL_DIR, '..', '..');
 // Graut and every specialist are folders side by side, so each agent lists them all.
-const SKILLS = path.dirname(SKILL_DIR);
+const MODULES = path.join(SKILL_DIR, 'modules');
 const TAG = 'Pranjal240/Graut'; // written into the marker of everything Graut installs
 // GRAUT_HOME points everything at a sandbox (used by tests); agent env overrides are ignored then.
 const HOME = process.env.GRAUT_HOME || os.homedir();
@@ -27,13 +27,13 @@ const STAGE = at('.graut', 'staging');
 const PLUGIN = at('.graut', 'plugin'); // the copy Claude Code loads the plugin from
 const CREATED = at('.graut', 'created.txt'); // files made outside Graut's folders, removed on uninstall
 const MANIFEST = process.env.GRAUT_SOURCES || path.join(SKILL_DIR, 'sources.json');
-const CMD = 'npx graut-bhar-de';
+const CMD = 'npx graut-daily-assist';
 
 const SAY = {
-  start: 'Tention mat le, teri problem me graut bhar denge',
-  need: (what) => `teri problem me graut to bhar diya, par isse kam nhi chalega (do this: ${what})`,
-  done: 'le bhai isme graut bhardiya',
-  help: 'Isme Graut bhar denge',
+  start: 'Installing Graut',
+  need: (what) => `Next step: ${what}`,
+  done: 'Graut is ready.',
+  help: 'Graut',
 };
 
 // detect: paths that prove the agent exists. memory: global instruction file, loaded every session.
@@ -72,7 +72,8 @@ const block = (level) => {
 
 const loadManifest = () => JSON.parse(fs.readFileSync(MANIFEST, 'utf8'));
 const coreNames = (manifest) => manifest.sources.flatMap((s) => Object.keys(s.skills || {}));
-const have = (dir, names) => names.filter((n) => fs.existsSync(path.join(dir, n, 'SKILL.md')));
+const moduleNames = (root, names) => names.filter(name => fs.existsSync(path.join(root, 'modules', name, 'GUIDE.md')));
+const components = (root, names) => [root, ...moduleNames(root, names).map(name => path.join(root, 'modules', name))];
 // Claude installed Graut as a plugin and already has it; a second copy would list it twice.
 const isPlugin = () => SKILL_DIR.startsWith(path.join(CLAUDE, 'plugins') + path.sep);
 
@@ -153,9 +154,7 @@ function makeRunnable(dir) {
 
 // A copy of one of Graut's skills made by another tool (the skills installer, a copy from GitHub):
 // Graut's own folder holds its script, and every bundled specialist a license file with this name.
-const isGrautCopy = (dir) =>
-  fs.existsSync(path.join(dir, 'scripts', 'graut.js')) ||
-  (fs.statSync(dir).isDirectory() && fs.readdirSync(dir).some((file) => file.startsWith('UPSTREAM-LICENSE')));
+const isGrautCopy = dir => path.basename(dir) === 'graut' && fs.existsSync(path.join(dir, 'scripts', 'graut.js'));
 // Never overwrites a folder the user made: it has neither Graut's marker nor Graut's files.
 const isUsers = (dest) => fs.existsSync(dest) && !fs.existsSync(path.join(dest, '.graut')) && !isGrautCopy(dest);
 
@@ -169,18 +168,13 @@ function place(from, dest, tag) {
 
 // Puts every skill into one agent's skills folder. Returns what is there now and what was left alone.
 function placeSkills(folder, names) {
-  const ready = [];
-  const kept = [];
-  for (const name of ['graut', ...names]) {
-    const from = name === 'graut' ? SKILL_DIR : path.join(SKILLS, name);
-    const dest = path.join(folder, name);
-    if (!fs.existsSync(path.join(from, 'SKILL.md'))) continue; // reported as missing from this copy
-    if (place(from, dest, TAG) === 'installed' || path.resolve(from) === path.resolve(dest)) {
-      if (name === 'graut') pinPaths(dest);
-      ready.push(dest);
-    } else kept.push(name);
+  const dest = path.join(folder, 'graut');
+  if (path.resolve(dest) !== path.resolve(SKILL_DIR) && place(SKILL_DIR, dest, TAG) !== 'installed') {
+    return { ready: [], kept: ['graut'] };
   }
-  return { ready, kept };
+  pinPaths(dest);
+  removeOurs(folder, names);
+  return { ready: components(dest, names), kept: [] };
 }
 
 // Writes an installed skill's own folder into its instructions: a model that has to work the path
@@ -238,7 +232,7 @@ function installPlugin() {
   if (claude('--version').status !== 0) return false;
   if (path.resolve(PACKAGE) !== path.resolve(PLUGIN)) {
     remove(PLUGIN);
-    for (const part of ['.claude-plugin', 'assets', 'hooks', 'skills', 'types', 'README.md', 'LICENSE']) {
+    for (const part of ['.claude-plugin', 'assets', 'hooks', 'skills', 'types', 'README.md', 'LICENSE', 'CREDITS.md']) {
       const from = path.join(PACKAGE, part);
       if (fs.existsSync(from)) fs.cpSync(from, path.join(PLUGIN, part), { recursive: true, filter: noLinks });
     }
@@ -374,7 +368,7 @@ async function install(opts) {
   const names = coreNames(manifest);
   const agents = pickAgents(opts.agents);
   console.log(`Agents: ${agents.join(', ')}`);
-  const bundled = have(SKILLS, names);
+  const bundled = moduleNames(SKILL_DIR, names);
   if (bundled.length < names.length) {
     todo.push(`${names.length - bundled.length} skills are missing from this copy; run: ${CMD}`);
   }
@@ -387,16 +381,16 @@ async function install(opts) {
     try {
       if (agent === 'claude' && isPlugin()) {
         console.log('claude: Graut is already installed as a plugin');
-        ready.push(...['graut', ...bundled].map((n) => path.join(SKILLS, n)));
+        ready.push(...components(SKILL_DIR, names));
       } else if (agent === 'claude' && !opts['no-plugin'] && installPlugin()) {
         plugin = true;
         removeOurs(skills, ['graut', ...names]); // the plugin brings the skills; copies would list them twice
-        console.log(`claude: Graut plugin installed with the panel and ${bundled.length + 1} skills`);
-        ready.push(...['graut', ...bundled].map((n) => path.join(PLUGIN, 'skills', n)));
+        console.log(`claude: Graut plugin installed with the panel and ${bundled.length} modules`);
+        ready.push(...components(path.join(PLUGIN, 'skills', 'graut'), names));
       } else {
         const placed = placeSkills(skills, names);
         ready.push(...placed.ready);
-        console.log(`${agent}: ${placed.ready.length} skills installed in ${skills}`);
+        if (placed.ready.length) console.log(`${agent}: Graut installed with ${placed.ready.length - 1} modules in ${skills}`);
         if (placed.kept.length) console.log(`${agent}: kept your own folders, not replaced: ${placed.kept.join(', ')}`);
         if (agent === 'claude' && !opts['no-plugin']) {
           todo.push('for the panel, in Claude Code run: /plugin marketplace add Pranjal240/Graut then /plugin install graut@graut');
@@ -438,22 +432,19 @@ async function install(opts) {
   }
   console.log(`\n${todo.length ? SAY.need(todo.join(' ; ')) : SAY.done}`);
   console.log('Restart your agent to load Graut. Then type /graut and your problem, or /graut and a skill name.');
-  if (plugin) console.log('In Claude Code: /graut:graut for anything, or one skill directly, such as /graut:impeccable.');
+  if (plugin) console.log('In Claude Code: /graut:graut followed by your task or module name.');
   return failed.length ? 1 : 0;
 }
 
-// Fetches the newest release from npm and installs it over this one, with the same options.
+// Refresh from the project repository, preserving the selected installation options.
 function upgrade(opts) {
   if (opts.agents) pickAgents(opts.agents); // refuses unknown names before they reach a command line
   const away = { cwd: os.tmpdir(), timeout: 600000 }; // inside a Graut clone, npx would run the clone
-  const latest = npm('npm', ['view', 'graut-bhar-de', 'version', '--prefer-online'], away).stdout?.trim();
-  if (!/^\d+\.\d+\.\d+$/.test(latest || '')) throw new Error(`check your connection, then run: ${CMD} upgrade`);
-  console.log(`Newest Graut on npm: ${latest}`);
-  const target = `graut-bhar-de@${latest}`;
+  const target = 'github:Pranjal240/Graut#main';
   const show = { ...away, stdio: 'inherit' };
   // a global install would otherwise keep `npx graut` on the old version
   const stale =
-    npm('npm', ['ls', '-g', 'graut-bhar-de', '--depth=0'], away).status === 0 &&
+    npm('npm', ['ls', '-g', 'graut-daily-assist', '--depth=0'], away).status === 0 &&
     npm('npm', ['install', '-g', target], show).status !== 0;
   const flags = Object.entries(opts).flatMap(([key, value]) => (value === true ? [`--${key}`] : [`--${key}`, value]));
   const { status } = npm('npx', ['--yes', target, 'install', ...flags], { ...show, timeout: undefined });
@@ -468,7 +459,7 @@ function uninstall(opts) {
   for (const agent of agents) {
     const { skills, memory } = AGENTS[agent];
     for (const name of fs.existsSync(skills) ? fs.readdirSync(skills) : []) {
-      if (fs.existsSync(path.join(skills, name, '.graut'))) {
+      if (fs.existsSync(path.join(skills, name, '.graut')) && read(path.join(skills, name, '.graut')).trim() === TAG) {
         remove(path.join(skills, name));
         removed++;
       }
@@ -504,15 +495,15 @@ function doctor(opts) {
   let absent = 0;
   for (const agent of pickAgents(opts.agents)) {
     const asPlugin = agent === 'claude' && (isPlugin() || fs.existsSync(PLUGIN));
-    const dir = asPlugin ? (isPlugin() ? SKILLS : path.join(PLUGIN, 'skills')) : AGENTS[agent].skills;
-    const found = have(dir, ['graut']).length ? have(dir, all) : [];
+    const dir = asPlugin ? (isPlugin() ? SKILL_DIR : path.join(PLUGIN, 'skills', 'graut')) : path.join(AGENTS[agent].skills, 'graut');
+    const found = fs.existsSync(path.join(dir, 'SKILL.md')) ? components(dir, names) : [];
     if (!found.length && !opts.agents) {
       bare.push(agent);
       continue;
     }
     absent += all.length - found.length;
-    folders.push(...found.map((n) => path.join(dir, n)));
-    lines.push(`${agent}: ${found.length}/${all.length} skills${asPlugin ? ' (plugin, with the panel)' : ''}`);
+    folders.push(...found);
+    lines.push(`${agent}: ${found.length}/${all.length} components${asPlugin ? ' (plugin, with the panel)' : ''}`);
   }
   report(folders); // tools are optional: they never make the check fail
   if (!lines.length) absent += 1; // installed nowhere
@@ -563,11 +554,11 @@ function readLibrary(id, file) {
 // Every skill already on this machine: Graut's packs, added ones, all agents and this project.
 function localSkills() {
   const project = ['.claude', '.agents', '.agent'].map((d) => path.resolve(d, 'skills'));
-  const dirs = [SKILLS, ADDED, ...project, ...Object.values(AGENTS).map((a) => a.skills)];
+  const dirs = [MODULES, ADDED, ...project, ...Object.values(AGENTS).map((a) => a.skills)];
   const found = new Map();
   for (const dir of dirs) {
     for (const name of fs.existsSync(dir) ? fs.readdirSync(dir) : []) {
-      const file = path.join(dir, name, 'SKILL.md');
+      const file = path.join(dir, name, dir === MODULES ? 'GUIDE.md' : 'SKILL.md');
       if (name === 'graut' || !fs.existsSync(file)) continue;
       const head = fs.readFileSync(file, 'utf8').split(/^---\s*$/m)[1] || '';
       // description may continue on indented lines
@@ -616,7 +607,7 @@ function find(words) {
     .split('\n')
     .filter((l) => l.startsWith('- **[') && terms.every((t) => l.toLowerCase().includes(t)))
     .slice(0, 5);
-  if (links.length) console.log(`\nAlso listed by VoltAgent (read before installing):\n${links.map(clean).join('\n')}`);
+  if (links.length) console.log(`\nAlso listed in the reference catalog (read before installing):\n${links.map(clean).join('\n')}`);
   if (!local.length && !remote.length && !links.length) console.log('Nothing found. Try other words.');
   return 0;
 }
@@ -678,7 +669,7 @@ function tools(names, opts) {
       console.log(`${name} needs nothing extra.`);
       continue;
     }
-    const dir = path.join(SKILLS, name);
+    const dir = name === 'graut' ? SKILL_DIR : path.join(MODULES, name);
     const check = () => needsOf(needs[name], dir);
     if (opts.install) {
       for (const item of check()) {
@@ -707,7 +698,7 @@ const HELP = `${SAY.help}
 Run as: ${CMD} [command]
 
   install (default)    install Graut, its panel and what the skills need
-  upgrade              get the newest version and install it
+  upgrade              get the current GitHub version and install it
   doctor               show what is installed and what is missing
   find <words>         search skills on this machine and in the catalogs
   add <id>             scan one catalog skill and give it to Graut

@@ -13,7 +13,7 @@ const { withNote } = require('./notes.js');
 
 const ROOT = path.join(__dirname, '..');
 const GRAUT = path.join(ROOT, 'skills', 'graut');
-const SKILLS = path.join(ROOT, 'skills'); // one folder per skill, beside graut
+const SKILLS = path.join(GRAUT, 'modules');
 const LIBRARY = path.join(GRAUT, 'library');
 const NOTE =
   '> `<skill-dir>` below is the folder that contains this file. Use its real path in commands. (Path edited by Graut.)';
@@ -89,6 +89,14 @@ for (const source of loadManifest().sources) {
   }
   // files Graut adds beside a skill's own
   for (const [file, text] of Object.entries(source.add || {})) fs.writeFileSync(path.join(SKILLS, file), text);
+
+  for (const [name] of skills) {
+    fs.renameSync(path.join(SKILLS, name, 'SKILL.md'), path.join(SKILLS, name, 'GUIDE.md'));
+  }
+
+  if (skills.some(([name]) => name === 'vox-explainer')) {
+    patch(path.join(SKILLS, 'vox-explainer', 'references', 'plain-sight-topics.md'), {'(../SKILL.md)': '(../GUIDE.md)'});
+  }
 
   // Search lists and reference docs: text only, so pictures do not bloat the repo.
   if (library.length) {

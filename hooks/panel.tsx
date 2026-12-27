@@ -189,7 +189,7 @@ export const register: Register = on => {
     if (ran.deny !== undefined) return ran
 
     // One of Graut's skills, read as a file or called by name.
-    const opened = call.tool === 'Read' ? /graut[^]*[\\/]skills[\\/]([a-z0-9-]+)[\\/]SKILL\.md$/i.exec(file)?.[1] : undefined
+    const opened = call.tool === 'Read' ? /graut[\\/]modules[\\/]([a-z0-9-]+)[\\/]GUIDE\.md$/i.exec(file)?.[1] : undefined
     const named = call.tool === 'Skill' ? /^graut:([a-z0-9-]+)$/.exec(call.skill ?? '')?.[1] : undefined
     const used = opened ?? named
     const pack = used === 'graut' ? undefined : used

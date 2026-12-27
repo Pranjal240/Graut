@@ -1,9 +1,8 @@
 {
-  "name": "graut-bhar-de",
-  "version": "1.7.0",
-  "description": "Web, AI, machine learning or any software problem: sabme Graut bhar denge. One skill that plans, builds and verifies, by Pranjal",
+  "name": "graut-daily-assist",
+  "version": "2.0.0",
+  "description": "One coding-agent skill for planning, building and verifying software.",
   "bin": {
-    "graut-bhar-de": "skills/graut/scripts/graut.js",
     "graut": "skills/graut/scripts/graut.js"
   },
   "files": [
@@ -32,8 +31,7 @@
     "cursor",
     "web-development",
     "ai",
-    "machine-learning",
-    "hinglish"
+    "machine-learning"
   ],
   "author": "Pranjal (https://github.com/Pranjal240)",
   "license": "SEE LICENSE IN CREDITS.md",

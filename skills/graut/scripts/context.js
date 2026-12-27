@@ -10,7 +10,7 @@ const { spawnSync } = require('child_process');
 // Pinned, like the specialists: a new version is taken on purpose.
 const VERSION = '1.6.4';
 const PACKAGE = `@colbymchenry/codegraph@${VERSION}`;
-const INSTALL = 'npx graut-bhar-de codegraph';
+const INSTALL = 'npx graut-daily-assist codegraph';
 // Graut keeps its copy in its own folder: no administrator rights, nothing to clash with.
 const localDir = () => path.join(process.env.GRAUT_HOME || os.homedir(), '.graut', 'codegraph');
 const localPackage = () => path.join(localDir(), 'node_modules', '@colbymchenry', 'codegraph');

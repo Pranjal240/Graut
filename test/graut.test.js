@@ -29,9 +29,9 @@ write(path.join(bundle, 'SKILL.md'), skill('graut', 'master'));
 fs.copyFileSync(path.join(GRAUT, 'levels.json'), path.join(bundle, 'levels.json'));
 write(path.join(bundle, 'needs.json'), JSON.stringify({ alpha: { tools: ['ffmpeg'] } }));
 // two specialists beside graut, each with the license file every bundled skill carries
-const sibling = (...p) => path.join(pkg, 'skills', ...p);
+const sibling = (...p) => path.join(bundle, 'modules', ...p);
 for (const [name, description] of [['alpha', 'makes walrus things'], ['beta', 'bundled']]) {
-  write(sibling(name, 'SKILL.md'), skill(name, description));
+  write(sibling(name, 'GUIDE.md'), skill(name, description));
   write(sibling(name, 'UPSTREAM-LICENSE'), 'MIT');
 }
 // as it arrives from a package published on Windows: not marked runnable
@@ -94,27 +94,25 @@ test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 test('hook tells Claude about Graut quietly until CLAUDE.md does', () => {
   const said = graut('hook').stdout;
   assert.match(said, /Call the `graut` skill before doing the work yourself[^]*never needs it/);
-  assert.doesNotMatch(said, /Tention|every task/);
+  assert.doesNotMatch(said, /Installing Graut|every task/);
 });
 
 // the same specialist copied by another tool: no marker, but Graut's license file
 write(path.join(codex, 'alpha', 'SKILL.md'), skill('alpha', 'copied by the skills installer'));
 write(path.join(codex, 'alpha', 'UPSTREAM-LICENSE'), 'MIT');
 
-test('install puts every skill side by side, updates Graut copies and keeps user folders', () => {
+test('install migrates managed modules and preserves user folders', () => {
   for (let run = 0; run < 2; run++) {
     const r = graut('install', ...flags);
     assert.strictEqual(r.status, 0, r.stdout + r.stderr);
-    assert.match(r.stdout, /Tention mat le, teri problem me graut bhar denge/);
-    assert.match(r.stdout, /claude: 2 skills installed in [^\n]*\n[^\n]*claude: kept your own folders, not replaced: beta|claude: 2 skills installed in [\s\S]*claude: kept your own folders, not replaced: beta/);
+    assert.match(r.stdout, /claude: Graut installed with 2 modules/);
     assert.match(r.stdout, /codex: kept your own folders, not replaced: graut/);
   }
-  for (const folder of [claude, codex]) {
-    assert.deepStrictEqual(fs.readdirSync(folder).sort(), ['alpha', 'beta', 'graut']);
-    assert.match(read(folder, 'alpha', 'SKILL.md'), /walrus/);
-  }
+  assert.deepStrictEqual(fs.readdirSync(claude).sort(), ['beta', 'graut']);
+  assert.match(read(claude, 'graut', 'modules', 'alpha', 'GUIDE.md'), /walrus/);
+  assert.match(read(codex, 'alpha', 'SKILL.md'), /copied by the skills installer/);
   if (process.platform !== 'win32') {
-    assert.strictEqual(execFileSync(path.join(claude, 'alpha', 'scripts', 'run'), { encoding: 'utf8' }), 'ran\n');
+    assert.strictEqual(execFileSync(path.join(claude, 'graut', 'modules', 'alpha', 'scripts', 'run'), { encoding: 'utf8' }), 'ran\n');
   }
   assert.match(read(claude, 'beta', 'SKILL.md'), /zebra/);
   assert.match(read(codex, 'graut', 'SKILL.md'), /user graut/);
@@ -190,7 +188,7 @@ test('CodeGraph comes by default into Graut\'s own folder, and a failure stops n
 
   const broken = run(install, { FAIL_NPM: '1' });
   assert.strictEqual(broken.status, 0, broken.stdout + broken.stderr);
-  assert.match(broken.stdout, /could not be added just now\. Every skill still works[\s\S]*le bhai isme graut bhardiya/);
+  assert.match(broken.stdout, /could not be added just now\. Every skill still works[\s\S]*Graut is ready/);
   assert.ok(!fs.existsSync(path.join(elsewhere, '.graut', 'codegraph')), 'half a download is removed');
 
   fs.rmSync(log);
@@ -318,7 +316,7 @@ test('context indexes a project once, then reuses it, with reporting off and onl
     }).stdout;
   const calls = () => read(log).trim().split('\n').map((line) => JSON.parse(line));
 
-  assert.match(ask(project, false, 'pay'), /No code context: CodeGraph is not installed.*npx graut-bhar-de codegraph/);
+  assert.match(ask(project, false, 'pay'), /No code context: CodeGraph is not installed.*npx graut-daily-assist codegraph/);
   assert.match(ask(project, true, 'pay; echo hacked > x.txt & --force'), /Indexing this project once[\s\S]*Exploration: found it/);
   assert.match(ask(path.join(project, 'src'), true, 'pay'), /^Exploration: found it/);
   const made = calls().filter((c) => c.args[0] !== '--version');
@@ -400,12 +398,12 @@ test('doctor does not fail over an agent Graut was never installed for', () => {
     spawnSync(process.execPath, [path.join(bundle, 'scripts', 'graut.js'), ...args], { cwd: tmp, encoding: 'utf8', env: { ...sandbox, GRAUT_HOME: elsewhere } });
   assert.strictEqual(run('install', '--agents', 'codex', '--no-system-deps').status, 0);
   const out = run('doctor').stdout;
-  assert.match(out, /codex: 3\/3 skills/);
-  assert.match(out, /not installed for cursor \(add with: npx graut-bhar-de --agents cursor\)/);
+  assert.match(out, /codex: 3\/3 components/);
+  assert.match(out, /not installed for cursor \(add with: npx graut-daily-assist --agents cursor\)/);
   assert.doesNotMatch(out, /cursor: 0/);
   assert.strictEqual(run('doctor').status, 0, 'missing optional tools never fail the check');
   // asked for by name, a missing install is still reported
-  assert.match(run('doctor', '--agents', 'cursor').stdout, /cursor: 0\/3 skills/);
+  assert.match(run('doctor', '--agents', 'cursor').stdout, /cursor: 0\/3 components/);
 });
 
 test('words after context are the question, even ones that look like options', () => {
@@ -417,7 +415,7 @@ test('words after context are the question, even ones that look like options', (
 });
 
 test('find searches Graut skills, other local skills and the catalog', () => {
-  assert.match(graut('find', 'walrus').stdout, /Already on this machine[\s\S]*alpha[\s\S]*SKILL\.md/);
+  assert.match(graut('find', 'walrus').stdout, /Already on this machine[\s\S]*alpha[\s\S]*GUIDE\.md/);
   assert.match(graut('find', 'zebra').stdout, /beta/);
   assert.match(graut('find', 'pdf').stdout, /In the catalog[\s\S]*extra/);
 });
@@ -427,7 +425,7 @@ test('add gives a catalog skill to Graut only past the scan or on request', () =
   // with no scanner, a catalog skill is not added silently
   const first = graut('add', 'extra');
   assert.notStrictEqual(first.status, 0, first.stdout);
-  assert.match(first.stdout, /par isse kam nhi chalega/);
+  assert.match(first.stdout, /Next step:/);
   assert.ok(!fs.existsSync(added));
   const forced = graut('add', 'extra', '--allow-risky');
   assert.strictEqual(forced.status, 0, forced.stdout + forced.stderr);
@@ -449,7 +447,7 @@ test('unknown agent is rejected', () => {
 test('uninstall removes only what Graut added', () => {
   assert.strictEqual(graut('uninstall').status, 0);
   assert.deepStrictEqual(fs.readdirSync(claude), ['beta']);
-  assert.deepStrictEqual(fs.readdirSync(codex), ['graut']);
+  assert.deepStrictEqual(fs.readdirSync(codex).sort(), ['alpha', 'graut']);
   assert.strictEqual(read(memory), 'my own rules\n');
 });
 
@@ -480,10 +478,10 @@ if (process.argv.slice(2).join(' ') === 'plugin list') console.log('graut@graut\
 
   const r = withClaude('install', '--agents', 'claude', '--no-system-deps');
   assert.strictEqual(r.status, 0, r.stdout + r.stderr);
-  assert.match(r.stdout, /Graut plugin installed with the panel and 3 skills/);
+  assert.match(r.stdout, /Graut plugin installed with the panel and 2 modules/);
   assert.match(r.stdout, /claude plugin disable ponytail@ponytail/);
   const copy = path.join(home2, '.graut', 'plugin');
-  for (const file of ['.claude-plugin/plugin.json', 'skills/graut/SKILL.md', 'skills/alpha/SKILL.md', 'skills/beta/SKILL.md']) {
+  for (const file of ['.claude-plugin/plugin.json', 'skills/graut/SKILL.md', 'skills/graut/modules/alpha/GUIDE.md', 'skills/graut/modules/beta/GUIDE.md']) {
     assert.ok(fs.existsSync(path.join(copy, file)), file);
   }
   // separate copies would list the plugin's skills twice
@@ -506,23 +504,23 @@ const walk = (dir) =>
 const SKILLS = path.join(ROOT, 'skills');
 const bundledNames = () => json(path.join(GRAUT, 'sources.json')).sources.flatMap((s) => Object.keys(s.skills || {}));
 
-test('every skill is its own folder one level down, where every agent looks', () => {
+test('one discoverable skill includes every internal guide', () => {
   const { sources } = json(path.join(GRAUT, 'sources.json'));
   const names = bundledNames();
   assert.strictEqual(names.length, 36);
-  assert.deepStrictEqual(fs.readdirSync(SKILLS).sort(), ['graut', ...names].sort());
+  assert.deepStrictEqual(fs.readdirSync(path.join(GRAUT, 'modules')).sort(), names.sort());
   // nothing deeper may look like a skill: agents that search deeper would list it
   const found = walk(SKILLS).filter((f) => path.basename(f) === 'SKILL.md').sort();
-  assert.deepStrictEqual(found, ['graut', ...names].map((n) => path.join(SKILLS, n, 'SKILL.md')).sort());
+  assert.deepStrictEqual(found, [path.join(GRAUT, 'SKILL.md')]);
 
   const router = read(GRAUT, 'SKILL.md');
   for (const name of names) {
-    const text = read(SKILLS, name, 'SKILL.md');
+    const text = read(GRAUT, 'modules', name, 'GUIDE.md');
     assert.match(text, new RegExp(`^---[\\s\\S]*?\\nname: *["']?${name}\\b`), name);
-    assert.ok(fs.existsSync(path.join(SKILLS, name, 'UPSTREAM-LICENSE')), `${name} license`);
+    assert.ok(fs.existsSync(path.join(GRAUT, 'modules', name, 'UPSTREAM-LICENSE')), `${name} license`);
     assert.ok(router.includes(`\`${name}\``), `router does not mention ${name}`);
     assert.ok(!text.includes('CLAUDE_PLUGIN_ROOT}/.claude'), `${name} path`);
-    assert.strictEqual(text.includes(`graut/scripts/graut.js" tools ${name}\``), Boolean(json(path.join(GRAUT, 'needs.json'))[name]), `${name} tool note`);
+    assert.strictEqual(text.includes(`../../scripts/graut.js" tools ${name}\``), Boolean(json(path.join(GRAUT, 'needs.json'))[name]), `${name} tool note`);
   }
   const playbooks = fs.readdirSync(path.join(GRAUT, 'playbooks')).sort();
   assert.deepStrictEqual(playbooks, ['ai.md', 'debug.md', 'ml.md', 'web.md']);
@@ -540,7 +538,7 @@ test('every skill is its own folder one level down, where every agent looks', ()
 
 test('links inside the skills lead to files that exist', () => {
   const broken = [];
-  for (const file of bundledNames().flatMap((n) => walk(path.join(SKILLS, n))).filter((f) => f.endsWith('.md'))) {
+  for (const file of bundledNames().flatMap((n) => walk(path.join(GRAUT, 'modules', n))).filter((f) => f.endsWith('.md'))) {
     const prose = fs.readFileSync(file, 'utf8').replace(/^(```|~~~)[\s\S]*?^\1/gm, '').replace(/`[^`\n]*`/g, '');
     for (const [, link] of prose.matchAll(/\]\(([^)\s]+)\)/g)) {
       const target = link.split(/[#?]/)[0];
@@ -593,8 +591,8 @@ exec "${process.execPath}" "$(dirname "$0")/${name}.js" "$@"
   });
   assert.strictEqual(r.status, 0, r.stdout + r.stderr);
   const asked = read(log).trim().split('\n');
-  assert.ok(asked.includes('npm install -g graut-bhar-de@9.8.7'), asked.join(' | '));
-  assert.ok(asked.includes('npx --yes graut-bhar-de@9.8.7 install --agents claude,codex --no-activate'), asked.join(' | '));
+  assert.ok(asked.includes('npm install -g github:Pranjal240/Graut#main'), asked.join(' | '));
+  assert.ok(asked.includes('npx --yes github:Pranjal240/Graut#main install --agents claude,codex --no-activate'), asked.join(' | '));
   assert.strictEqual(graut('upgrade', '--agents', 'x&y').status, 1);
 });
 
