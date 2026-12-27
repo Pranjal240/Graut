@@ -431,7 +431,8 @@ async function install(opts) {
     console.log('\nCode context is on: Graut asks CodeGraph for the code a task needs, so your agent searches and reads less.');
   }
   console.log(`\n${todo.length ? SAY.need(todo.join(' ; ')) : SAY.done}`);
-  console.log('Restart your agent to load Graut. Then type /graut and your problem, or /graut and a skill name.');
+  console.log('Restart your agent, then ask it to use Graut or select graut in its skill picker.');
+  if (agents.includes('codex')) console.log('In Codex, type $graut followed by your task.');
   if (plugin) console.log('In Claude Code: /graut:graut followed by your task or module name.');
   return failed.length ? 1 : 0;
 }
